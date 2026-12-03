@@ -1472,3 +1472,10 @@ record below.
 - The 1280-wide board overflow (above) is owed a
   width-discipline pass of its own if narrow panels
   ever matter.
+
+Ship record: tree suite 43/43 (no skips — the rig venv
+and the sibling fleet trees are present beside the
+workspace tree); fresh clone 43 ran, OK with 9
+environment-gated skips (7 harness tests need the
+qml-rig venv beside the tree, 2 need the real fleet
+trees beside it — all 9 pass in the tree run).
