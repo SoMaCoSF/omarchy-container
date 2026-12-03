@@ -1137,3 +1137,181 @@ bump in the super repo is WITNESS's act, as ever.
   visible doing so, which is the intended failure mode
   — widen the cap in the declaration's renderer, never
   remove it.
+
+## v0.4.0 — the single-file widget form (founder order, 2026-12-03 ~00:40 PT)
+
+### The order and the contract
+
+Founder: "use the qml single file widget format from
+those repos." The format (SOM-DOC-11059, confirmed from
+both hosts by SOM-DOC-11060): a widget is ONE QML file
+whose root Item carries `title` / `detail` properties
+and a `titleClicked()` signal, reading an injected
+`center` object it never declares. The two upstream
+hosts' centers DIFFER — the notification-center host
+adds `carrying` (settable) and `close()` — so the
+PORTABLE surface is the common subset, and §11 gained
+W10–W14 recording it as the portability contract:
+
+- **W11, exact:** `title` / `detail` / `titleClicked()`
+  on the root; `center.opened` / `foreground` /
+  `accent` / `fontFamily` / `textFamily` / `openUrl`
+  (http(s)-only) — same names, same meanings as both
+  upstream hosts. `fontFamily`/`textFamily` are the
+  upstream names, served from this shell's own values
+  (`Style.font.family`, "Liberation Sans").
+- **W12, ours and additive:** `center.surface` (the
+  displayed surface's identity), `center.sessionUuid`,
+  `center.readings` (the probe's W1–W9 resolutions by
+  id, each whole — value and grade together; the
+  reading rule binds file widgets through it). The
+  center host's `carrying`/`close()` are stubbed
+  (never-true / no-op) so center-shaped files load;
+  they are neither subset nor ours, and the spec says
+  so.
+- **W12's stated divergence:** `opened` here means
+  this container's window is visible; the desk host's
+  literal meaning is an uncovered workspace, the center
+  host's an open panel. The discipline is one (poll
+  only while seen); the literal is each host's own,
+  recorded in the clause.
+
+### As built
+
+- **Declarations:** a `widgets` entry may be
+  `{id, file}` (`containerlib.widget_form` /
+  `widget_report`): a relative `.qml` path, contained
+  by shape (no absolute, no `..`) and by resolution.
+  The probe (`file_widget_rows`) resolves it against
+  the declaring tree's root — the artifact door's base
+  rule; the fleet set resolves against this tree — and
+  emits a path row `{id, form, file, path, url, owner,
+  missing}` (fleet: `widgets.fleetFiles`; surfaces:
+  `widgetFiles`). A missing file keeps its row, marked,
+  with the absence a stated problem. `resolve_widgets`
+  never reads a file entry as a reading.
+- **The host (`WidgetFile.qml`):** mirrors the
+  upstream cards' mechanism — FileView reads the file
+  as TEXT (watchChanges on; saving reloads), and
+  `Qt.createQmlObject(text, slot, fileUrl)` builds it
+  under the chip, whose `center` property is the
+  panel's one shared `widgetCenter` object, so the
+  widget resolves the bare identifier through its host
+  chain exactly as upstream. Fail-on-the-widget (W13):
+  a load error renders "line N: message" in the chip;
+  a non-Item root renders "a widget has to be an
+  Item"; a root with NEITHER title nor detail renders
+  its nonconformance — the strip's one strictness
+  beyond upstream, where the face is optional because a
+  card has room for pure content (a strip chip IS its
+  face; the deviation is named in the spec). The strip
+  renders the contract's FACE (title + detail at the
+  reading chips' caps and CT7 discipline, titleClicked
+  wired when defined); the item is fully instantiated
+  in an invisible slot — logic, timers, and the
+  `opened` discipline live — and its visual tree is
+  never parented into the header (the v0.3.2 geometry
+  law). Full-content rendering belongs to card hosts.
+- **Panel.qml:** `widgetCenter` (subset + superset,
+  commented as such), `widgetReadings`,
+  `stripWidgetFiles`, and a second strip Repeater of
+  WidgetFile delegates under the same caps
+  (Layout.maximumWidth 340, maximumHeight 26, clip).
+- **Files carried (`widgets/`):** `fleet-state.qml`
+  (ours — updates/services/heal readings as one file,
+  guarding the `readings` extension so it degrades to a
+  subset face on foreign hosts; declared in
+  `widgets.json`), and upstream's `weather.qml` +
+  `KLang.qml` UNMODIFIED as the compatibility proof
+  (not declared in the live strip — W1/W14).
+
+### The license holder, verified
+
+SOM-DOC-11059 left kosmosoid's holder UNVERIFIED (its
+fetched LICENSE text had dropped the copyright line).
+Re-read from the raw LICENSE at the pin
+`004e85622e1a99adc91559aef275a140eca2c1a0` on
+2026-12-03: **MIT, Copyright (c) 2026 kosmosoid.** The
+unmodified include is therefore permitted with
+attribution; sha256 of both files is recorded in
+`widgets/README.md` and asserted by the suite
+(weather: `8b8a82d8…`).
+
+### Verification (graded)
+
+- **Suite:** 41 tests on the tree (31 + 10 new: file
+  parsing/containment, probe rows incl. the
+  missing-file statement, strip/center structure, the
+  validator's file branch, and seven loader-harness
+  verdicts). One existing structural test was repaired,
+  not weakened: `test_open_lands_on_fleet_seat` sliced
+  `open()`'s body to the first `function close()` in
+  the file, which is now the center's contract stub —
+  the slice is start-relative, the assertions unchanged.
+- **The loader harness** (`tests/widget_harness.py`,
+  the tree's real WidgetFile.qml under PySide6 +
+  the qml-rig's stubs/types): a conforming fixture
+  loads (face true, `titleClicked` invoked through the
+  host and its effect read back); a broken fixture
+  renders "line 7: Expected token `}'"; a faceless
+  fixture states its nonconformance; a non-Item root
+  states the Item rule; an upstream-shaped fixture
+  loads against the subset alone (its detail flips
+  with `center.opened`); a readings fixture receives
+  its reading WITH its grade ("3" / "grade stale").
+- **The compat proof:** upstream `weather.qml`,
+  byte-unmodified, loads in this host — face
+  "Weather" / "Amsterdam", `opens` true. Run with
+  `opened: false` (no network) and the harness's
+  `Quickshell.env` stub answering "", so its settings
+  read takes its own load-failed fallback — the face
+  shown is the widget's fallback place, stated as
+  such. Our `fleet-state.qml` against fed readings:
+  "6 updates pending" / "services 2/2 up · heal none
+  recorded" — the absent grade's state word riding a
+  file widget's face.
+- **In situ:** the qml-rig rendered the real
+  Panel.qml with this strip: the fleet-state chip
+  renders in the header beside the reading chips, fed
+  by the fixture probe's actual readings ("2 updates
+  pen…" at the render's right edge — the strip's tail
+  clips under the 1280-wide render's width pressure,
+  the v0.3.2-intended failure mode; see Remainders).
+  The render also required a FileView type in the
+  rig: `qml-rig/rig_types.py` gained one (additive —
+  a class + one registration), which the v0.3.3 line
+  inherits. The harness subclasses the rig's Process
+  to add the `exited` signal the real Quickshell.Io
+  Process carries (upstream files handle `onExited`);
+  the rig's own stub is untouched in that respect.
+- **Coordination:** built on v0.3.2 (dfee97a); the
+  v0.3.3 crew (render rig + hand-rolled switcher) had
+  not landed when this shipped, and this diff is
+  scoped to the widget loader/strip + spec + tests as
+  briefed — the switcher is untouched, so whichever
+  lands second rebases a small surface. Their
+  untracked `chrome-proposal/` and `docs/` working
+  files were left alone and are not in this commit.
+
+### Remainders
+
+- QML rendering of the strip on the real shell stays
+  box-UNVERIFIED (the fleet's standing grade): the rig
+  render and the harness are offscreen evidence, the
+  OMEN remains the acceptance authority — in
+  particular the `center` identifier resolution through
+  the host chain, which the harness proves against the
+  rig's engine and the box must confirm.
+- Header width economics: the file chip adds one
+  chip's width (~250px at current faces) to a header
+  that already over-subscribes at narrow widths; the
+  tail clips first, by design. If the box shows the
+  identity or the verbs squeezed, the caps to widen
+  are the chips', never the identity's floor.
+- The rig's Style stub lacks `font.title` (weather's
+  glyph sizes compute NaN offscreen — cosmetic, rig
+  only; the real shell's Style is whole).
+- A file widget's full visual content is not rendered
+  anywhere yet: the strip shows faces by design (W13).
+  A card seat for file widgets (desk or center) is a
+  future surface decision, not this build.

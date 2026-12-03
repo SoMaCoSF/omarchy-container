@@ -70,7 +70,14 @@ somacomarchy.container`.
   carries layout discipline (capped chips, a floored
   single-line identity, a height-capped header row) so
   header text can never push the seats out of the
-  window.
+  window. Since v0.4.0 the strip also hosts the
+  single-file QML widget format (§11 W10–W14): a
+  `widgets` entry may name one QML file in the declaring
+  tree, written against the harvested contract's
+  portable subset and hosted with the center superset —
+  the file's face renders beside the readings, and a
+  broken or nonconforming file renders its error on its
+  own chip.
 - A surface becomes admissible by adding a `container`
   section to its registration: a content component (a
   windowless QML Item in its own tree), capabilities from the
@@ -100,7 +107,22 @@ somacomarchy.container`.
   `bin/container-update-check` / `bin/container-update` — the
   fleet update contract (SOM-DOC-11016) against this repo.
 - `keys.json` — the global keymap, declared as data.
-- `tests/test_container.py` — the suite (16 tests).
+- `WidgetFile.qml` — the file-form widget host (since
+  v0.4.0, §11 W10–W14): loads one declared QML file's
+  text under a strip chip, injects the panel's center
+  (the portable subset exact — `opened`, `foreground`,
+  `accent`, `fontFamily`, `textFamily`, `openUrl` —
+  plus our `surface` / `sessionUuid` / `readings`
+  extensions), and renders the file's face or its error.
+- `widgets/` — this tree's widget files: `fleet-state.qml`
+  (ours, declared in `widgets.json`) and upstream's
+  `weather.qml` / `KLang.qml`, unmodified (MIT,
+  © 2026 kosmosoid) as the compatibility proof —
+  provenance in `widgets/README.md`.
+- `tests/test_container.py` — the suite (41 tests),
+  including the loader harness
+  (`tests/widget_harness.py`) that loads real widget
+  files through `WidgetFile.qml` under the qml-rig.
 
 State lives in `~/.local/state/omarchy/container/`
 (`instances.json`, `records.jsonl`, `ui-state.json`); records
