@@ -687,6 +687,46 @@ def find_update_verb(root):
     return cands[0]
 
 
+def fleet_action(row):
+    """The one act a fleet row offers, derived from its state
+    (the Fleet seat's button, v0.3.1): {kind, label, whyNot}.
+    kind is the verb `bin/container-fleet act <panelId>` will
+    perform — install / update / admit / open — or None, in
+    which case whyNot states why no act exists, in the same
+    words the act itself would print. The derivation mirrors
+    the act's own branches so the board never promises what
+    the act would refuse; the one outcome only the act can
+    know (an installed-unregistered row whose published repo
+    carries no registration) is still the act's to state."""
+    state = row.get("state")
+    if state == "not-installed":
+        if row.get("route") == "plugin" and row.get("repo"):
+            return {"kind": "install", "label": "Install",
+                    "whyNot": None}
+        return {"kind": None, "label": None,
+                "whyNot": "no plugin-add route is published "
+                          "for this entry"}
+    if state == "installed-unregistered":
+        if row.get("repo"):
+            return {"kind": "update", "label": "Update",
+                    "whyNot": None}
+        return {"kind": None, "label": None,
+                "whyNot": "no fleet repo is tracked for this "
+                          "panel — no published registration "
+                          "can be checked, and no update can "
+                          "be offered"}
+    if state == "registered":
+        return {"kind": "admit", "label": "Admit",
+                "whyNot": None}
+    if state == "admitted":
+        return {"kind": "open", "label": "Open",
+                "whyNot": None}
+    # host and package-route rows offer nothing; the row's
+    # own reason is the why-not.
+    return {"kind": None, "label": None,
+            "whyNot": row.get("reason")}
+
+
 def fleet_view():
     """The merged fleet: the shipped index graded against the
     local plugins dir. Every row carries a state:
@@ -790,6 +830,8 @@ def fleet_view():
                     pid, "installed, not container-ready"),
                 "updateVerb": find_update_verb(inst["root"])})
         rows.append(row)
+    for row in rows:
+        row["action"] = fleet_action(row)
     return rows
 
 
