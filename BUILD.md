@@ -1618,5 +1618,14 @@ below.
   instance store; hardening it is the substrate's
   question, not this lane's.
 
-Ship record: tree suite and fresh-clone suite at the
-landing commit below.
+Ship record: tree suite 53/53 (43 v0.4.1 + 10 new
+capability tests, no skips — the rig venv and the sibling
+fleet trees are present beside the workspace tree);
+fresh clone 53 ran, OK with 9 environment-gated skips
+(7 harness tests need the qml-rig venv beside the tree,
+2 need the real fleet trees — all 9 pass in the tree
+run; the file-widget capability test runs in both,
+asserting the receipted face in the tree and the stated
+rig absence in the clone). Landing: build f5c72d7 +
+records 455d229, pushed, ls-remote confirms main ==
+HEAD.
