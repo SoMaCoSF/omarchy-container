@@ -639,7 +639,10 @@ def fleet_index_path():
     """The shipped fleet index: fleet.json at the tree root, a
     snapshot copy of the super repo's index (the same shape the
     somacomarchy CLI ships, SOM-DOC-11051/11055). Refreshed per
-    release; the local scan below is what grades each entry
+    release; since v0.5.2 it is the OFFLINE FALLBACK only — the
+    probe refreshes the live index on run (fleet_index below)
+    and this snapshot is what remains when the fetch and the
+    cache both fail. The local scan is what grades each entry
     against THIS box."""
     env = os.environ.get("CONTAINER_FLEET_INDEX")
     if env:
@@ -647,9 +650,107 @@ def fleet_index_path():
     return os.path.join(plugin_dir(), "fleet.json")
 
 
-def fleet_index():
+FLEET_INDEX_URL_DEFAULT = (
+    "https://raw.githubusercontent.com/SoMaCoSF/"
+    "somacomarchy-plugins/HEAD/fleet.json")
+
+
+def fleet_index_url():
+    """Where the live index is fetched from. Env-overridable
+    (CONTAINER_FLEET_INDEX_URL) so tests and mirrors can point
+    it elsewhere — a file:// URL works."""
+    return os.environ.get("CONTAINER_FLEET_INDEX_URL") \
+        or FLEET_INDEX_URL_DEFAULT
+
+
+def _fleet_index_cache_path():
+    return os.path.join(state_dir(), "fleet-index-cache.json")
+
+
+def _fetch_fleet_index():
+    """One fetch of the live index. Returns the parsed entry
+    list, or raises — the caller states the failure."""
+    url = fleet_index_url()
+    with urllib.request.urlopen(url, timeout=6) as fh:
+        data = json.loads(fh.read().decode("utf-8"))
+    if not isinstance(data, list):
+        raise ValueError("the fetched index is not a list")
+    return data
+
+
+_fleet_index_memo = None
+
+
+def _fleet_index_load():
+    """The index + its provenance, computed once per process:
+    (entries, status) where status is {source, stale,
+    fetchedAt, reason}. The ladder: an env-pinned file
+    (CONTAINER_FLEET_INDEX — no fetch, the operator's word);
+    a live fetch, cached into the state dir; the cache, with
+    its age stated; the shipped snapshot. Anything below a
+    live fetch is stale and says so — the Fleet seat prints
+    the staleness on the board (v0.5.2: the box's board read
+    conversation 0.4.5 from the shipped snapshot while the
+    index repo already said 0.4.6)."""
+    global _fleet_index_memo
+    if _fleet_index_memo is not None:
+        return _fleet_index_memo
+    if os.environ.get("CONTAINER_FLEET_INDEX"):
+        data = _read_json(fleet_index_path())
+        entries = data if isinstance(data, list) else []
+        _fleet_index_memo = (entries, {
+            "source": "override", "stale": False,
+            "fetchedAt": None,
+            "reason": "CONTAINER_FLEET_INDEX names the index "
+                      "file; no fetch attempted"})
+        return _fleet_index_memo
+    reason = None
+    try:
+        entries = _fetch_fleet_index()
+    except Exception as exc:  # stated, never fatal
+        entries, reason = None, "fetch failed: %s" % exc
+    if entries is not None:
+        fetched_at = now_iso()
+        try:
+            os.makedirs(state_dir(), exist_ok=True)
+            tmp = _fleet_index_cache_path() + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump({"fetchedAt": fetched_at,
+                           "entries": entries}, fh)
+            os.replace(tmp, _fleet_index_cache_path())
+        except OSError:
+            pass  # a failed cache write never blocks the read
+        _fleet_index_memo = (entries, {
+            "source": "fetched", "stale": False,
+            "fetchedAt": fetched_at, "reason": None})
+        return _fleet_index_memo
+    cache = _read_json(_fleet_index_cache_path())
+    if isinstance(cache, dict) \
+            and isinstance(cache.get("entries"), list):
+        _fleet_index_memo = (cache["entries"], {
+            "source": "cache", "stale": True,
+            "fetchedAt": cache.get("fetchedAt"),
+            "reason": reason})
+        return _fleet_index_memo
     data = _read_json(fleet_index_path())
-    return data if isinstance(data, list) else []
+    entries = data if isinstance(data, list) else []
+    _fleet_index_memo = (entries, {
+        "source": "shipped", "stale": True, "fetchedAt": None,
+        "reason": reason})
+    return _fleet_index_memo
+
+
+def fleet_index():
+    entries, _status = _fleet_index_load()
+    return entries
+
+
+def fleet_index_status():
+    """The provenance of the index fleet_view grades against:
+    {source, stale, fetchedAt, reason} — the probe carries it
+    and the Fleet seat prints the staleness when stale."""
+    _entries, status = _fleet_index_load()
+    return status
 
 
 def _entry_route(entry):

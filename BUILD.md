@@ -1783,3 +1783,78 @@ the rig verifies in-window layout only — layer-shell,
 the box's font metrics, and the theme are OMEN-02's to
 confirm, and the panel's own Update button is his
 choice point under the standing push rule.
+
+## v0.5.2 — the fleet registration pass + the probe's index refresh (founder box evidence, 2026-12-03 ~01:24 PT)
+
+Two halves, one cause: the founder's box pass showed the
+container's Fleet seat listing every panel except
+Conversation as "installed-unregistered — no
+chat-surface.json — not a registered surface", at current
+versions (Tessera 0.12.0, RYD 0.5.0, Memory 0.2.0, Forma
+0.3.0, Manager 0.1.0). The panels' repos had never shipped
+the registration admission reads (SOM-DOC-11054), so no
+update could ever make them hostable. And the same board
+read conversation's index version as 0.4.5 while the index
+repo said 0.4.6: the probe graded against this tree's
+shipped snapshot, refreshed only per release.
+
+**The registration pass** (each panel its own release;
+records in their trees): tessera v0.12.1, removeyourdata
+v0.5.1, imbuuid-mem v0.2.1, forma v0.3.1, manager v0.1.2.
+Each gains a `chat-surface.json` + a `Content.qml` in the
+fleet's established contained shape (gloss-first standing
+from the panel's own probe, its own verbs for its acts,
+the SOM-DOC-11058 map declared in full — the authored maps
+in `keybindings/` are the source). Honest ceilings,
+per panel:
+
+- tessera: detach/duplicate/artifacts (serve log). No chat
+  fields — not a 11018 host; the serve lifecycle act
+  (tessera-serve start/stop, Ctrl+Shift+S) rides the seat.
+- removeyourdata: detach/duplicate only. No adapter (its
+  11017 wire shape is not the hub runner's block shape —
+  stated in its IMBUEMENT.md), no artifacts (the
+  counts-only pole), no `chat` capability. Its real chat
+  fields (surface/threadKey `ryd`, modes ask/drive, kind
+  engine-command) are declared.
+- imbuuid-mem: detach/duplicate/artifacts (mem-export's
+  `export-*.jsonl`; mem.db deliberately not an artifact).
+  No chat fields — the persistence layer is not a host
+  (11018 §4); the optional routed memory adapter is
+  declined with its reason (the hub calls with no query;
+  retrieval needs one).
+- forma: detach/duplicate/artifacts/chat — the full 11018
+  §1 registration (adapter `bin/forma-chat context`,
+  verified to answer the hub's block shape), artifacts
+  install.json + chat-thread.jsonl + runs/*.receipt.json.
+- manager: detach/duplicate/artifacts (the fetched index,
+  `repo/fleet.json`). No apply-all anywhere (KB8).
+
+**The index refresh** (this tree, data path only — the
+header is frozen and untouched): `fleet_index()` now
+resolves through a provenance ladder, computed once per
+process — an env-pinned file (CONTAINER_FLEET_INDEX, no
+fetch, never stale) → a live fetch of the index repo's
+fleet.json (CONTAINER_FLEET_INDEX_URL, default the
+somacomarchy-plugins raw URL; a file:// URL works),
+cached into the state dir (`fleet-index-cache.json`) →
+the cache, stale with its fetch time → the shipped
+snapshot, stale. `fleet_index_status()` carries
+{source, stale, fetchedAt, reason}; the probe emits it as
+`fleetIndex`, `bin/container-fleet` prints it, Probe.qml
+exposes it, and the Fleet seat (not the header) renders
+one staleness line when stale. The shipped snapshot is
+also refreshed with this release (the index as of this
+pass, with the five panels at their new versions). Four
+new tests grade the ladder: fetch-on-run + cache write,
+stale cache on failure, stale shipped on total failure,
+override never fetches.
+
+**Proof**: the probe run against a fixture plugins dir
+holding the five updated trees (plus conversation,
+preflight, and this tree) grades all five REGISTERED —
+they land in `surfaces`, not `notAdmitted` — and
+`bin/container-admit` admits each against its declared
+ceiling (the fixture run is recorded with the ship).
+Rig renders of the switcher/Fleet seat over the fixture
+fleet are in the qml-rig renders for this version.

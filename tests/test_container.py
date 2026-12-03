@@ -554,6 +554,94 @@ class ContainerCase(unittest.TestCase):
                          [inst["instanceId"]])
         self.assertEqual(conv["action"]["kind"], "open")
 
+    # ---- the index refresh (v0.5.2) ----
+
+    def _live_index(self, version):
+        path = os.path.join(self.tmp, "live-index.json")
+        write(path, json.dumps([
+            {"id": "somacomarchy.conversation",
+             "name": "Conversation", "version": version,
+             "repo": "https://github.com/SoMaCoSF/"
+                     "omarchy-conversation",
+             "install": "omarchy plugin add "
+                        "https://github.com/SoMaCoSF/"
+                        "omarchy-conversation --enable"}]))
+        return path
+
+    def test_fleet_index_fetch_on_run(self):
+        # No env pin: the probe fetches the live index on run,
+        # grades against it, and caches it in the state dir.
+        live = self._live_index("9.9.9")
+        self.env["CONTAINER_FLEET_INDEX_URL"] = "file://" + live
+        probe = self.verb_json("container-probe")
+        self.assertEqual(probe["fleetIndex"]["source"],
+                         "fetched")
+        self.assertFalse(probe["fleetIndex"]["stale"])
+        rows = {r["panelId"]: r for r in probe["fleet"]}
+        conv = rows["somacomarchy.conversation"]
+        self.assertEqual(conv["indexVersion"], "9.9.9")
+        cache = os.path.join(self.state,
+                             "fleet-index-cache.json")
+        with open(cache, encoding="utf-8") as fh:
+            cached = json.load(fh)
+        self.assertEqual(cached["entries"][0]["version"],
+                         "9.9.9")
+        self.assertTrue(cached["fetchedAt"])
+
+    def test_fleet_index_stale_cache_on_fetch_failure(self):
+        # The fetch fails; the cache answers, graded stale,
+        # with its fetch time carried.
+        cache = os.path.join(self.state,
+                             "fleet-index-cache.json")
+        write(cache, json.dumps({
+            "fetchedAt": "2026-12-01T00:00:00+00:00",
+            "entries": [
+                {"id": "somacomarchy.conversation",
+                 "name": "Conversation", "version": "8.8.8",
+                 "repo": "https://github.com/SoMaCoSF/"
+                         "omarchy-conversation",
+                 "install": "omarchy plugin add "
+                            "https://github.com/SoMaCoSF/"
+                            "omarchy-conversation --enable"}]}))
+        self.env["CONTAINER_FLEET_INDEX_URL"] = \
+            "file://" + os.path.join(self.tmp, "no-such.json")
+        probe = self.verb_json("container-probe")
+        self.assertEqual(probe["fleetIndex"]["source"],
+                         "cache")
+        self.assertTrue(probe["fleetIndex"]["stale"])
+        self.assertEqual(probe["fleetIndex"]["fetchedAt"],
+                         "2026-12-01T00:00:00+00:00")
+        self.assertIn("fetch failed",
+                      probe["fleetIndex"]["reason"])
+        rows = {r["panelId"]: r for r in probe["fleet"]}
+        self.assertEqual(
+            rows["somacomarchy.conversation"]["indexVersion"],
+            "8.8.8")
+
+    def test_fleet_index_stale_shipped_on_total_failure(self):
+        # No cache either: the shipped snapshot answers,
+        # graded stale — never a silent old read (the box's
+        # conversation 0.4.5-vs-0.4.6 defect).
+        self.env["CONTAINER_FLEET_INDEX_URL"] = \
+            "file://" + os.path.join(self.tmp, "no-such.json")
+        probe = self.verb_json("container-probe")
+        self.assertEqual(probe["fleetIndex"]["source"],
+                         "shipped")
+        self.assertTrue(probe["fleetIndex"]["stale"])
+        self.assertTrue(probe["fleet"])
+
+    def test_fleet_index_override_never_fetches(self):
+        # An env-pinned index is the operator's word: no fetch
+        # is attempted (the URL is unusable and never read),
+        # and the grade is not stale.
+        self._fleet_fixture()
+        self.env["CONTAINER_FLEET_INDEX_URL"] = \
+            "file://" + os.path.join(self.tmp, "no-such.json")
+        probe = self.verb_json("container-probe")
+        self.assertEqual(probe["fleetIndex"]["source"],
+                         "override")
+        self.assertFalse(probe["fleetIndex"]["stale"])
+
     def test_fleet_act_install_and_package(self):
         self._fleet_fixture()
         log = self._runner_stub()

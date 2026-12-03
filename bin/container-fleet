@@ -232,7 +232,8 @@ def act(panel_id, dry_run=False):
 def main(argv):
     args = argv[1:]
     if not args:
-        print(json.dumps({"fleet": lib.fleet_view()}))
+        print(json.dumps({"fleet": lib.fleet_view(),
+                          "fleetIndex": lib.fleet_index_status()}))
         return 0
     if args[0] == "act" and len(args) >= 2:
         return act(args[1], dry_run="--dry-run" in args[2:])

@@ -4,6 +4,9 @@
 the panel renders — the container's own identity and update
 standing (read back from the check verb's persisted result),
 the admissible surfaces with their resolved content paths,
+the fleet rows graded against the index the probe refreshes
+on run (fleetIndex carries the provenance: fetched, or stale
+with the source named — cache or the shipped snapshot),
 the installed-but-not-admitted plugins with their reasons,
 the open instances and which is displayed, the settings, the
 record log's recent acts and refusals, the widget strip's
@@ -117,6 +120,7 @@ def main(argv):
         "surfaces": surfaces,
         "notAdmitted": others,
         "fleet": fleet_rows,
+        "fleetIndex": lib.fleet_index_status(),
         "widgets": {"fleet": fleet_widgets,
                     "fleetFiles": fleet_files,
                     "problems": fleet_widget_problems,

@@ -75,6 +75,11 @@ Item {
     && Array.isArray(status.notAdmitted) ? status.notAdmitted : []
   readonly property var fleet: status && Array.isArray(status.fleet)
     ? status.fleet : []
+  // The index provenance (v0.5.2): {source, stale, fetchedAt,
+  // reason} — the Fleet seat prints the staleness when the
+  // probe's on-run refresh could not fetch the live index.
+  readonly property var fleetIndex: status && status.fleetIndex
+    ? status.fleetIndex : null
   readonly property var instances: status && Array.isArray(status.instances)
     ? status.instances : []
   readonly property var openInstances: instances.filter(

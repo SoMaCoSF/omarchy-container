@@ -2134,6 +2134,31 @@ Item {
 
             TextEdit {
               Layout.fillWidth: true
+              visible: !!(probe.fleetIndex
+                          && probe.fleetIndex.stale)
+              text: probe.fleetIndex
+                ? "Index — STALE: these rows grade against "
+                  + (probe.fleetIndex.source === "cache"
+                     ? "the cached index from "
+                       + String(probe.fleetIndex.fetchedAt
+                                || "an earlier fetch")
+                     : "the shipped snapshot in this tree")
+                  + (probe.fleetIndex.reason
+                     ? " (" + String(probe.fleetIndex.reason)
+                       + ")"
+                     : "")
+                  + ". Versions may understate what the "
+                  + "index repo now serves."
+                : ""
+              readOnly: true
+              selectByMouse: true
+              color: Color.accent
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
               visible: probe.fleet.length === 0
               text: "No fleet rows yet — the probe has not "
                 + "landed, or the index and the plugins dir "
