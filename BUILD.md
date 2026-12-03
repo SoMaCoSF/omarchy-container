@@ -873,3 +873,121 @@ The last-heal widget reads a `heals` list preflight does
 not write yet — until the heal lane lands it states
 "none recorded", grade absent, which is the honest
 reading.
+
+## v0.3.1 — the Fleet seat (founder device report, 2026-12-03 ~00:23 PT)
+
+The founder, on the box with container 0.2.0: "it only
+gives me the preflight dropdown — there is no gods view
+yet."
+
+### The diagnosis
+
+The 0.2.0 build put the fleet inside the switcher, and the
+switcher is the wrong furniture for a board. Its model
+(Panel.qml, `switcherTargets`) renders three things: open
+instances, "+ name" admit entries for registered surfaces
+with no instance, and greyed select-to-act rows for exactly
+three states (installed-unregistered, not-installed,
+package-route). Rows in the host, admitted, and registered
+states never appear as fleet rows at all — the host row is
+excluded by design ("not repeated"), an admitted panel
+appears only as its instance, a registered one only as a
+"+ name" line with no state and no version. Nothing in the
+dropdown shows the fleet whole, and the only complete fleet
+rendering anywhere in the panel was a plain-text list
+inside the State seat (a Repeater of read-only TextEdits:
+name, state, versions, reason — no actions). A dropdown
+that answers "which instance am I looking at" cannot also
+be the board that answers "what is the fleet and what can
+I do about each row" — so on the box there was, in fact,
+no God's View to find. The data path was never the
+problem: `containerlib.fleet_view()` already merged the
+shipped index with the local scan into per-row states; it
+was rendered in the two places the founder wasn't looking
+for a board.
+
+### What was built
+
+- **The Fleet seat.** A third seat beside Content and
+  State (seat order: Content, State, Fleet, Settings,
+  Docs), rendering `probe.fleet` — the same merged fleet
+  view, no second probe — as a board: name, state word,
+  installed/index version pair where known, the reason or
+  why-not, and the row's act as a real Button. Showing the
+  seat re-probes; an act's return re-probes (the shared
+  fleetActProcess). The switcher is unchanged: it stays
+  the instance switcher. State keeps its text list of the
+  same rows, its gloss now pointing at the seat.
+- **Per-row actions, single-sourced.** `fleet_action(row)`
+  in containerlib derives each row's offer from its state
+  — Install (not-installed with a plugin route), Update
+  (installed-unregistered with a tracked repo), Admit
+  (registered), Open (admitted) — or kind None with the
+  why-not in the act's own words (host: the host itself;
+  package-route: the route named; no-repo rows: no
+  published registration can be checked). The derivation
+  mirrors the act's branches, so the board never promises
+  what the act would refuse; the one outcome only the act
+  can know (a published repo carrying no registration) is
+  still the act's to state, in the notice line.
+- **`container-fleet act` covers every state.** It already
+  handled install / update / package-route; it now also
+  admits a registered row (dispatching to the
+  container-admit verb, `--via fleet` — admission stays
+  single-sourced in its own verb, receipts as usual, plus
+  a fleet-admit receipt), opens an admitted row (the
+  container-state display verb, plus a fleet-open
+  receipt), and states the host row's no-offer instead of
+  erroring. Admit/Open outcomes move the panel to the
+  Content seat, where the instance is displayed.
+- **Seat chords, coordinated with SOM-DOC-11058.** The
+  seats take `container.selectSeat` on
+  `Ctrl+Alt+Shift+1-5` in declared order — numbered chords
+  in the container's own family (KB5), NOT bare `Alt+<n>`:
+  KB8(a) gives `Alt+<n>` to the panels' tab seats, and a
+  global `Alt+<n>` collides with every panel map in both
+  KB9 audits (the authored validator and the runtime
+  keymap_report both flag panel-key == global-key). The
+  amendment is recorded in CONTAINER-SPEC §10 and in
+  KEYBINDINGS.md; keys.json and keybindings/global.json
+  both stand at 18 entries, and the validator re-run is
+  VALID — 0 collisions, 0 shadows, 72 panel + 18 global.
+
+### Tests
+
+Suite 27 → 29, all green on final bytes (tree; the
+fresh-clone run is recorded under Landing). The fleet-view
+test now asserts every fixture row's derived action
+(install / update / admit / open / none-with-why-not,
+including the third-party no-repo row); a new act test
+drives the board's dispatch end to end — dry-run admit
+changes nothing, act admits a registered row (instance
+displayed, admit + fleet-admit records present), act on
+the admitted row opens it (fleet-open receipt), act on
+the host row offers nothing with the reason named; a new
+structural test pins the seat's place in the seat order,
+the board's wiring (probe.fleet model, fleetRowAct →
+container-fleet act), the chord wiring, and keys.json's
+five selectSeat entries in declared order. The two global
+-map count assertions moved 13 → 18 with the amendment.
+
+### Landing
+
+v0.3.1, built on v0.3.0 (588fc76 — the widget language
+landed first; this release is the next after it). Repo
+head and fresh-clone suite recorded at push time below.
+
+### Remainders
+
+- QML rendering is UNVERIFIED until the box, as ever: the
+  suite proves the data path, the act dispatch, and the
+  QML's structure, not pixels. The founder's next box pass
+  is the acceptance: the Fleet seat should show the whole
+  fleet with a button on every actionable row.
+- The State seat still carries its text fleet list under
+  the new pointer gloss — kept deliberately (State is the
+  container's truth summary); if the founder finds it
+  redundant beside the board, removing it is a small
+  later act, not this one's call.
+- Compositor claims on the new chords are device-owed
+  (KB10's standing edge), as with every chord in the map.

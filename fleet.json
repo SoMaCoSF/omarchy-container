@@ -72,8 +72,8 @@
   "name": "Container",
   "repo": "https://github.com/SoMaCoSF/omarchy-container",
   "status": "built",
-  "version": "0.3.0",
-  "note": "God's View landed 2026-12-02 (SOM-DOC-11056): the switcher merges this index with the box's local scan \u2014 every panel with its state, greyed rows select-to-act."
+  "version": "0.3.1",
+  "note": "God's View landed 2026-12-02 (SOM-DOC-11056): the switcher merges this index with the box's local scan \u2014 every panel with its state, greyed rows select-to-act. Since 0.3.1 the God's View is its own Fleet seat: the whole board with each row's act as a button."
  },
  {
   "id": "somacomarchy.imbue-seat",

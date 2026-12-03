@@ -55,7 +55,15 @@ somacomarchy.container`.
   verb. The selection is the tap — nothing runs on its own.
   Settings and Docs are their own seats in the panel;
   State keeps identity, instances, the fleet states,
-  records, and the session lookup.
+  records, and the session lookup. Since v0.3.1 the
+  God's View is its own Fleet seat beside Content and
+  State: the whole fleet rendered as a board — each row
+  its state, its version pair where known, and its act
+  as a real button (Install / Update / Admit / Open
+  through `bin/container-fleet act`, receipted), or the
+  why-not stated where no act exists. The board
+  refreshes when shown and after an act returns; the
+  seats take `Ctrl+Alt+Shift+1-5` in declared order.
 - A surface becomes admissible by adding a `container`
   section to its registration: a content component (a
   windowless QML Item in its own tree), capabilities from the
