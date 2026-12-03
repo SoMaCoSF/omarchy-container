@@ -998,3 +998,141 @@ ever.
   later act, not this one's call.
 - Compositor claims on the new chords are device-owed
   (KB10's standing edge), as with every chord in the map.
+
+## v0.3.2 — the header layout repair + the Fleet landing (founder device report, 2026-12-03 ~00:31 PT)
+
+### The device evidence
+
+The founder's screenshot (OMEN-02, container ≥0.3.0):
+the widget strip renders and reads true (6 updates
+pending · none recorded, last heal · 2/2 up, services ·
+the session-acts sparkline), but the header is broken
+on the real shell — the identity line
+(somacomarchy.preflight · session 400c4a11-…) wraps one
+character per line down the right side of the window,
+the seat tabs are nowhere visible, the content area is
+empty, and the header row floats mid-window instead of
+pinning to the top. His 0.2.0 screenshot had a correct
+header. He also reports the bar's panels button "only
+loads into preflight in a weird view" — the broken
+header over the last-displayed instance, with no God's
+View anywhere in reach.
+
+### Root cause (diff evidence)
+
+`git diff 3610d90 588fc76 -- Panel.qml` (v0.2.0 →
+v0.3.0): the ONLY change to the header row is the
+insertion of the widget strip between the switcher and
+the identity line. The v0.3.1 seat wiring touched the
+seat row and below, not the header's geometry. The
+strip as shipped carried no layout constraints at all:
+each chip is a RowLayout of two read-only TextEdits
+(value + gloss) with no width or height bounds, so the
+strip's implicit width is whatever the box's font
+metrics make the unwrapped text.
+
+The identity line was the header's one flexible
+element: `Layout.fillWidth: true` with
+`wrapMode: TextEdit.Wrap` and no minimum width. In a
+RowLayout, when the row's total preferred width exceeds
+the available width, the deficit comes out of the
+flexible items first — here, entirely out of the
+identity. Squeezed toward zero width, Wrap broke the
+identity's long unbreakable session string a character
+at a time (a word longer than the line wraps at
+character granularity), the TextEdit's implicit height
+grew to fifty-plus lines, the header row grew with it
+to fill the window (its contents vertically centered —
+the "floating" header of the screenshot), and the seat
+row and the content column were pushed below the
+window's bottom edge. The 0.3.0 header comment's claim
+that the strip's geometry left "nothing clipped" was
+written from the VM, where nothing renders; the box
+falsified it. The readings were never wrong — the
+geometry was the whole defect.
+
+### The fix (Panel.qml, minimal delta from the working idiom)
+
+- The strip's value TextEdit: `Layout.maximumWidth:
+  150`, `Layout.maximumHeight: 26`, `wrapMode:
+  TextEdit.NoWrap`, `clip: true`. The gloss TextEdit:
+  `Layout.maximumWidth: 170`, `Layout.maximumHeight:
+  24`, NoWrap, clip. Chips are sized to content and
+  capped; a long reading clips at its cap.
+- The identity line: keeps `Layout.fillWidth: true`
+  (the header's flexible element, as in the working
+  builds) and gains `Layout.minimumWidth: 220`,
+  `Layout.maximumHeight: 24`, `wrapMode:
+  TextEdit.NoWrap`, `clip: true`. An over-subscribed
+  header now degrades to a clipped identity tail (the
+  full text stays selectable and copyable) — never to
+  a collapsed column, never to a height explosion.
+- The header row: `id: headerRow` and
+  `Layout.maximumHeight: 64` — its height is fixed by
+  its controls, with the cap as the hard backstop.
+- The seat row gains `id: seatRow` and stays
+  unconditional chrome — it has no `visible` binding
+  and never did; it vanished from the screenshot only
+  because the header's height pushed it out of the
+  window.
+
+### Structural guards
+
+Two tests join the suite (31 total):
+`test_header_layout_structure` pins the header row as
+the root column's first item and the seat row as its
+second, the header row's height cap, the identity
+line's fillWidth + minimumWidth + maximumHeight +
+NoWrap, the strip chips' width/height caps and NoWrap
+(both TextEdits), and the absence of a `visible`
+binding on the seat row itself.
+`test_open_lands_on_fleet_seat` pins open()'s Fleet
+selection and the in-panel acts' Content landing.
+Stated plainly: these guards pin STRUCTURE, not
+pixels. QML rendering remains box-verified only — the
+suite proves the constraints are declared; the OMEN
+proves they hold on the real shell.
+
+### The bar entry lands on Fleet
+
+Invocation audit: the bar widget's left click runs
+`omarchy-shell shell toggle somacomarchy.container`
+(no payload); the Service's IPC `open()` runs
+`omarchy-shell shell summon somacomarchy.container
+"{}"` (an empty payload); `Panel.open(payloadJson)`
+received that payload and ignored it. No invocation
+anywhere names a target instance — instance display is
+an in-panel act (`container-state display`, the Fleet
+board's Open button), never a summon shape. There is
+therefore no distinguishing signal for open() to read,
+so, per the brief's fallback: **a generic open lands on
+the Fleet seat unconditionally** — `open()` now calls
+`showSeat("fleet")` before showing the window. An
+in-panel fleet admit/open still lands on the
+instance's Content seat (fleetActProcess, unchanged),
+and the seat buttons/chords move from Fleet as usual.
+
+### Landing
+
+v0.3.2, built on v0.3.1 (c91bfaf). Pushed: repo head
+recorded in the following BUILD commit; suite 31/31 on
+the tree and from a fresh clone of the pushed repo.
+The fleet index row bump in the super repo is
+WITNESS's act, as ever.
+
+### Remainders
+
+- QML rendering is UNVERIFIED until the box, as ever —
+  doubled here, because this release is a geometry fix
+  for a defect only the box could show. The founder's
+  next box pass is the acceptance: the header pinned to
+  the top at control height, the seat row visible, the
+  Fleet seat as the landing from the bar's panels
+  entry.
+- The caps (150/170 chip widths, 220 identity floor,
+  64 header height) are chosen against the fleet's
+  current readings; a future widget whose value is
+  legitimately longer will clip at its cap and be
+  visible doing so, which is the intended failure mode
+  — widen the cap in the declaration's renderer, never
+  remove it.

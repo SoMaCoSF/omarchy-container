@@ -64,6 +64,13 @@ somacomarchy.container`.
   why-not stated where no act exists. The board
   refreshes when shown and after an act returns; the
   seats take `Ctrl+Alt+Shift+1-5` in declared order.
+  Since v0.3.2 a generic open — the bar's panels entry,
+  the door — lands on that Fleet seat (no invocation
+  carries a target instance), and the header's text
+  carries layout discipline (capped chips, a floored
+  single-line identity, a height-capped header row) so
+  header text can never push the seats out of the
+  window.
 - A surface becomes admissible by adding a `container`
   section to its registration: a content component (a
   windowless QML Item in its own tree), capabilities from the
