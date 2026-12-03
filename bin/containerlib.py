@@ -245,13 +245,13 @@ def admissibility(reg, root):
     keys = section.get("keys", [])
     if not isinstance(keys, list):
         return False, "container.keys must be a list"
-    for entry in keys:
-        if not isinstance(entry, dict) \
-                or not entry.get("key") \
-                or not entry.get("action") \
-                or not entry.get("gloss"):
-            return False, "each container.keys entry needs " \
-                          "key, action and gloss"
+    # Entry-level shape is NOT an admissibility question: the
+    # full declaration shape (KB2: key / action / gloss /
+    # scope, optional context and shadows) is read by
+    # keymap_report, and a malformed entry is stated in the
+    # shortcuts popup's panel section, never a refusal of the
+    # surface (the SOM-DOC-11058 reconciliation; see
+    # keymap_report and BUILD.md).
     return True, ""
 
 
@@ -479,15 +479,125 @@ def save_setting(key, value):
 
 def global_keys():
     """The container's own keybinding declaration: keys.json at
-    the tree root, entries of {key, action, gloss} — data, not
-    code, so the map can be re-declared without a code change.
-    An unreadable file degrades to an empty map the popup
-    states, never a crash."""
+    the tree root — the shipped copy of the SOM-DOC-11058
+    global map (keybindings/global.json is the authored
+    source), entries of {key, action, gloss, scope} — data,
+    not code, so the map can be re-declared without a code
+    change. An unreadable file degrades to an empty map the
+    popup states, never a crash."""
     data = _read_json(os.path.join(plugin_dir(), "keys.json"))
     if isinstance(data, dict) and isinstance(data.get("keys"),
                                              list):
         return data["keys"]
     return []
+
+
+def _global_keymap():
+    """The whole keys.json document (entries + the reserved
+    list), or an empty dict when unreadable."""
+    data = _read_json(os.path.join(plugin_dir(), "keys.json"))
+    return data if isinstance(data, dict) else {}
+
+
+def keymap_report(entries):
+    """Read one surface's declared keys (its registration's
+    container.keys) into the popup's shape: (rows, problems).
+
+    Rows are the entries the popup renders — dicts carrying
+    the full KB2 shape ({key, action, gloss, scope} plus the
+    optional context and shadows, and any further fields the
+    surface declared, which ride along unread). An entry
+    missing a core field (key / action / gloss as non-empty
+    strings) cannot be a row; it becomes a problem line
+    instead. Problems are stated, never fatal (the
+    SOM-DOC-11058 reconciliation): the popup prints them in
+    its panel section and the surface is admitted regardless
+    — where KB9 puts the audit at admission as a refusal,
+    this loader states the same findings beside the map.
+    The audit itself is KB9's: scope discipline (a surface
+    declares panel scope only, KB2/KB3), the reserved list
+    (KB4), the Ctrl+Alt family (KB5), collisions with the
+    global map, KB6's shadow legs (the declaration, a
+    non-reserved target, a declared context), and duplicate
+    chords without disjoint contexts (KB8d)."""
+    rows, problems = [], []
+    if entries is None:
+        return rows, problems
+    if not isinstance(entries, list):
+        return rows, ["container.keys is not a list — the "
+                      "declared map could not be read"]
+    gmap = _global_keymap()
+    global_by_key = {}
+    for g in gmap.get("keys") or []:
+        if isinstance(g, dict) and g.get("key"):
+            global_by_key[g["key"]] = g.get("action")
+    reserved = set()
+    for r in gmap.get("reserved") or []:
+        if isinstance(r, dict) and r.get("key") \
+                and "<any>" not in str(r["key"]):
+            reserved.add(r["key"])
+    seen = {}
+    for idx, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            problems.append("keys entry %d is not an object — "
+                            "not rendered" % (idx + 1))
+            continue
+        missing = [f for f in ("key", "action", "gloss")
+                   if not isinstance(entry.get(f), str)
+                   or not entry.get(f)]
+        if missing:
+            problems.append(
+                "keys entry %s lacks %s — not rendered"
+                % (repr(entry.get("key") or entry.get("action")
+                        or ("#%d" % (idx + 1))),
+                   ", ".join(missing)))
+            continue
+        rows.append(entry)
+        key = entry["key"]
+        scope = entry.get("scope")
+        if scope is None:
+            problems.append("%s declares no scope — read as "
+                            "panel scope (KB2)" % key)
+        elif scope != "panel":
+            problems.append("%s declares scope %r — a surface "
+                            "may declare panel scope only; read "
+                            "as panel (KB2)" % (key, scope))
+        if key in seen:
+            prev = seen[key]
+            if not (prev.get("context")
+                    and entry.get("context")
+                    and prev["context"] != entry["context"]):
+                problems.append("%s is declared twice without "
+                                "disjoint contexts (KB8)" % key)
+        else:
+            seen[key] = entry
+        shadows = entry.get("shadows")
+        if key.startswith("Ctrl+Alt") or key in reserved:
+            problems.append(
+                "%s is reserved to the container (KB4/KB5) — "
+                "the panel chord is inert while contained"
+                % key)
+        elif key in global_by_key:
+            if shadows and shadows == global_by_key[key] \
+                    and entry.get("context"):
+                pass  # a lawful KB6 shadow: all three legs hold
+            else:
+                problems.append(
+                    "%s collides with the global map (%s) "
+                    "without a lawful KB6 shadow — the global "
+                    "chord wins" % (key, global_by_key[key]))
+        elif shadows:
+            problems.append(
+                "%s declares shadows %r, which names no global "
+                "chord this key takes — the declaration is "
+                "inert (KB6)" % (key, shadows))
+        if shadows and (key.startswith("Ctrl+Alt")
+                        or key in reserved):
+            problems.append(
+                "%s declares shadows %r over a reserved key — "
+                "reserved keys cannot be shadowed (KB6)"
+                % (key, shadows))
+    return rows, problems
 
 
 # ----------------------------------------------------------------

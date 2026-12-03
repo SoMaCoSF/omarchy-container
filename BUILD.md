@@ -236,7 +236,109 @@ format differs when it lands, the loader reads only these
 three fields per entry and the global file only its `keys`
 list — the reconciliation is a field mapping in
 containerlib + keys.json, not a redesign. Named here so the
-reconciliation is owed, not forgotten.
+reconciliation is owed, not forgotten. (It landed as
+exactly that mapping in v0.1.1 — "The 11058 reconciliation"
+below.)
+
+## The 11058 reconciliation (v0.1.1, 2026-12-02)
+
+The keybindings addendum (SOM-DOC-11058, CONTAINER-SPEC
+§10, KB1–KB10) landed after v0.1.0 was built, and the
+reconciliation owed above is now discharged:
+
+- **Global map: the 11058 map wins.** `keys.json` is now
+  the shipped copy of `keybindings/global.json`, verbatim
+  in its entries, reserved list and stamp (the file's note
+  carries the provenance). Thirteen entries, actions in the
+  `container.*` namespace, every entry at global scope.
+  Deltas from the v0.1.0 map (10 entries), each named:
+  - `Ctrl+Tab` / `Ctrl+Shift+Tab`: REASSIGNED — instance
+    switching moved to `Ctrl+Alt+Right` / `Ctrl+Alt+Left`;
+    the Tab chords are now container-delivered tab cycling
+    inside the displayed surface (container.nextTab /
+    prevTab), forwarded to the content component's
+    `cycleTab` hook when it offers one (neither migrated
+    component does yet — the chord is inert there, stated
+    below).
+  - `Ctrl+N` (admit): DROPPED. The 11058 map has no admit
+    chord; admission stays pointer-driven from the
+    switcher.
+  - `Ctrl+Shift+C` capture → `Ctrl+Alt+C`;
+    `Ctrl+Shift+D` detach → `Ctrl+Alt+D`;
+    `Ctrl+Shift+N` duplicate → `Ctrl+Alt+Shift+D`;
+    `Ctrl+Shift+W` close instance → `Ctrl+Alt+W` (the
+    Ctrl+Alt family, KB5).
+  - `Ctrl+/` (shortcuts): kept; action renamed
+    container.shortcuts.
+  - `Ctrl+L` (focus box) → `Ctrl+Alt+Return`
+    (container.focusConversation).
+  - `Esc` (close container): CHANGED MEANING — Escape is
+    now container.dismiss (popup dismiss; otherwise focus
+    release back to the header). It no longer closes the
+    container window; the window's Escape handler was
+    changed to match the map it teaches.
+  - NEW: `Ctrl+Alt+1-9` (showInstanceByIndex — nine
+    window Shortcuts over the open-instance positions) and
+    `F6` (cycleFocus across header / content / box).
+  The window's Shortcut set was rebuilt to mirror the new
+  map exactly; the popup and the chords remain the same map
+  in two renderings.
+- **Loader: the full KB2 shape.** `containerlib.
+  keymap_report` reads a registration's `container.keys`
+  into (rows, problems): rows carry {key, action, gloss,
+  scope} plus the optional `context` and `shadows` (and any
+  further declared fields, which ride along unread); the
+  probe serves rows as the surface's `keys` and the
+  findings as `keysProblems`. The popup renders `context`
+  as a "holds: …" qualifier under the gloss and `shadows`
+  as the KB6 note ("shadows <action> (KB6)") on the row,
+  in both scopes. Admissibility no longer rejects a surface
+  over an entry's shape: `container.keys` must be a list;
+  everything below that is the report's business.
+- **Stated, not fatal — and the KB9 divergence, named.**
+  KB9 puts the collision audit at admission as a refusal
+  with the chord named. This loader runs the same audit
+  (reserved list KB4, the Ctrl+Alt family KB5, collisions
+  with the global map, KB6's shadow legs, KB8 duplicates)
+  but states its findings in the popup's panel section
+  instead of refusing the surface: a malformed entry (a
+  core field missing) is dropped from the rows and named
+  in the problems; a colliding or unlawfully shadowing
+  entry renders as a row AND is named in the problems (the
+  global chord wins while contained). The divergence is
+  deliberate — the reconciliation brief's discipline: a
+  declaration defect is something the operator reads, not
+  a surface that vanishes — and it is the founder's to
+  overrule; if refused-at-admission is wanted back, the
+  audit already computes exactly the findings a refusal
+  would name. One consequence of the current global map,
+  recorded for the same ruling: every global chord is on
+  the KB4 reserved list, so no lawful KB6 shadow exists
+  against it — any `shadows` declaration today is inert
+  and is stated as such.
+- **Registrations wired.** Conversation 0.4.3 and
+  preflight 0.2.4 carry their 11058 maps verbatim in
+  `container.keys` (8 and 13 entries; their BUILD.md
+  sections carry the per-surface deltas — preflight's
+  dropped Esc declaration among them). The container probe
+  over the real trees serves both maps with zero problems,
+  and the 11058 validator still passes (0 collisions, 0
+  shadows exercised across the authored maps).
+- **Tests.** Suite 17/17: the baseline 16 kept (the probe
+  key test now pins the 11058 global map — 13 entries,
+  namespaced actions, global scope; the manifest test pins
+  the stamp in keys.json), plus a new loader test over a
+  fixture declaring the full shape — a context entry rides
+  verbatim, a reserved-family chord and an unlawful shadow
+  and a keyless entry are each stated as problems, and the
+  surface is admitted and instanced regardless.
+- **Remainders.** Ctrl+Tab forwarding needs a `cycleTab`
+  hook neither Content.qml offers yet (their tab machinery
+  lives in the standalone panels in v1); F6's content stop
+  focuses the loaded item only if it accepts focus.
+  Adoption of the remaining surfaces' 11058 maps rides
+  their next versions, as KB10 says. QML rendering of the
+  changed popup and chords is UNVERIFIED until the box.
 
 ## Migrations (by addition only; standalone panels unchanged)
 
@@ -425,8 +527,10 @@ the same posture as SOM-DOC-11016's apply + shell restart).
   surface exists; reads-only posture carries.
 - **OPEN-6**: SOLVED as built (above) — true content
   hosting by Loader, device verification owed.
-- The shortcuts addendum reconciliation (above) is owed
-  when the keybindings worker's format lands.
+- The shortcuts addendum reconciliation: DISCHARGED in
+  v0.1.1 (the section above) — with one deliberate
+  divergence from KB9 (stated problems in place of
+  admission refusals) left as the founder's ruling to make.
 - Gaps G-1…G-12 (above) are the founder's rulings to make;
   none was silently widened or narrowed in this build.
 - QML rendering of every QML file in this build (container

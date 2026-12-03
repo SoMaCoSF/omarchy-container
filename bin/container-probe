@@ -51,6 +51,8 @@ def main(argv):
     surfaces = []
     for reg in admitted:
         section = reg["container"]
+        key_rows, key_problems = lib.keymap_report(
+            section.get("keys"))
         surfaces.append({
             "surface": reg["surface"],
             "displayName": reg.get("displayName"),
@@ -59,7 +61,8 @@ def main(argv):
             "contentPath": reg["_contentPath"],
             "capabilities": section.get("capabilities") or [],
             "artifacts": section.get("artifacts") or [],
-            "keys": section.get("keys") or [],
+            "keys": key_rows,
+            "keysProblems": key_problems,
             "threadKey": reg.get("threadKey"),
         })
     refusals = [r for r in records
@@ -89,9 +92,14 @@ def main(argv):
                          if conv else None),
         "keys": {"global": lib.global_keys(),
                  "note": "the global map is the container's own "
-                         "declaration (keys.json in this tree); "
-                         "each surface's panel map rides its "
-                         "registration's container.keys"},
+                         "declaration (keys.json in this tree — "
+                         "the shipped copy of the SOM-DOC-11058 "
+                         "global map); each surface's panel map "
+                         "rides its registration's container.keys, "
+                         "read through containerlib.keymap_report: "
+                         "rows carry the full KB2 shape and any "
+                         "declaration problems are stated per "
+                         "surface in keysProblems, never fatal"},
     }
     print(json.dumps(out))
     return 0

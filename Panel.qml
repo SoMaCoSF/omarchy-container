@@ -25,8 +25,12 @@ import qs.Commons
 // admitted), Duplicate (CT12: a second admission, never a
 // copy), Close. The header also carries the shortcuts popup
 // (founder addition, 2026-12-02 ~22:18 PT): the global keymap
-// (keys.json, declared as data) over the displayed instance's
-// own declared map (its registration's container.keys);
+// (keys.json — the shipped copy of the SOM-DOC-11058 global
+// map, declared as data) over the displayed instance's own
+// declared map (its registration's container.keys, read at
+// the full KB2 shape: context renders as a qualifier on the
+// row, shadows as the KB6 note; declaration problems are
+// stated in the popup's panel section, never fatal);
 // switching instances swaps the popup's panel section, and a
 // panel that declares no keys gets the global map alone, stated
 // plainly in the popup.
@@ -686,47 +690,138 @@ Item {
     displayInstance(String(next.instanceId))
   }
 
+  // Ctrl+Alt+<position>: display the open instance at that
+  // switcher position (container.showInstanceByIndex).
+  function displayInstanceAt(pos) {
+    var open = probe.openInstances
+    if (pos < 0 || pos >= open.length) return
+    displayInstance(String(open[pos].instanceId))
+  }
+
+  // Ctrl+Tab / Ctrl+Shift+Tab are container-delivered tab
+  // cycling INSIDE the displayed surface (KB7): the container
+  // forwards to the loaded content component when the
+  // component offers a cycleTab hook; a component without
+  // one has no tab seats to cycle and the chord is inert.
+  function cycleContentTab(dir) {
+    var item = contentLoader.item
+    if (item && typeof item.cycleTab === "function")
+      item.cycleTab(dir)
+  }
+
+  // F6: cycle focus across the container's three regions —
+  // header, content, conversation box (container.cycleFocus).
+  property int focusRegion: 0
+  function cycleFocus() {
+    focusRegion = (focusRegion + 1) % 3
+    if (focusRegion === 0) keysButton.forceActiveFocus()
+    else if (focusRegion === 1) {
+      if (contentLoader.item
+          && typeof contentLoader.item.forceActiveFocus
+            === "function")
+        contentLoader.item.forceActiveFocus()
+      else keysButton.forceActiveFocus()
+    } else boxInput.forceActiveFocus()
+  }
+
   Connections {
     target: probe
     function onStatusChanged() { root.applySettings() }
   }
 
-  // The global keymap, implemented as window-scoped chords
-  // (keys.json declares the same map as data for the popup;
-  // the two are kept in step — BUILD.md names the discipline).
-  // Chords fire while the container window holds focus; a
-  // Hyprland-level bind is the operator's (CT23).
-  Shortcut {
-    sequence: "Ctrl+Tab"
-    onActivated: root.cycleInstance(1)
-  }
-  Shortcut {
-    sequence: "Ctrl+Shift+Tab"
-    onActivated: root.cycleInstance(-1)
-  }
-  Shortcut {
-    sequence: "Ctrl+Shift+C"
-    onActivated: root.captureNow()
-  }
-  Shortcut {
-    sequence: "Ctrl+Shift+D"
-    onActivated: root.detachDisplayed()
-  }
-  Shortcut {
-    sequence: "Ctrl+Shift+N"
-    onActivated: root.duplicateDisplayed()
-  }
-  Shortcut {
-    sequence: "Ctrl+Shift+W"
-    onActivated: root.closeDisplayed()
-  }
+  // The global keymap, implemented as window-scoped chords —
+  // the SOM-DOC-11058 map (KB7): keys.json declares the same
+  // map as data for the popup, and the two are kept in step
+  // (BUILD.md names the discipline). Instance switching and
+  // the container verbs live in the Ctrl+Alt family (KB5);
+  // Ctrl+Tab / Ctrl+Shift+Tab are container-delivered tab
+  // cycling inside the displayed surface, forwarded to the
+  // content component's cycleTab hook when it offers one.
+  // Escape is the popup's dismiss and the focus release
+  // (handled by the popup's closePolicy and the window's
+  // Keys.onEscapePressed). Chords fire while the container
+  // window holds focus; a Hyprland-level bind is the
+  // operator's (CT23).
   Shortcut {
     sequence: "Ctrl+/"
     onActivated: keysPopup.open()
   }
   Shortcut {
-    sequence: "Ctrl+L"
+    sequence: "Ctrl+Alt+Right"
+    onActivated: root.cycleInstance(1)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+Left"
+    onActivated: root.cycleInstance(-1)
+  }
+  Shortcut {
+    sequence: "Ctrl+Tab"
+    onActivated: root.cycleContentTab(1)
+  }
+  Shortcut {
+    sequence: "Ctrl+Shift+Tab"
+    onActivated: root.cycleContentTab(-1)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+C"
+    onActivated: root.captureNow()
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+D"
+    onActivated: root.detachDisplayed()
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+Shift+D"
+    onActivated: root.duplicateDisplayed()
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+W"
+    onActivated: root.closeDisplayed()
+  }
+  Shortcut {
+    sequence: "F6"
+    onActivated: root.cycleFocus()
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+Return"
     onActivated: boxInput.forceActiveFocus()
+  }
+  // Ctrl+Alt+1-9: the instance at that switcher position.
+  Shortcut {
+    sequence: "Ctrl+Alt+1"
+    onActivated: root.displayInstanceAt(0)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+2"
+    onActivated: root.displayInstanceAt(1)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+3"
+    onActivated: root.displayInstanceAt(2)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+4"
+    onActivated: root.displayInstanceAt(3)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+5"
+    onActivated: root.displayInstanceAt(4)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+6"
+    onActivated: root.displayInstanceAt(5)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+7"
+    onActivated: root.displayInstanceAt(6)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+8"
+    onActivated: root.displayInstanceAt(7)
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+9"
+    onActivated: root.displayInstanceAt(8)
   }
 
   FloatingWindow {
@@ -749,8 +844,11 @@ Item {
       radius: Style.cornerRadius
       focus: true
       Keys.onEscapePressed: {
+        // container.dismiss (KB7): Escape closes the popup;
+        // otherwise it releases content focus back to the
+        // header — it does not close the container.
         if (keysPopup.visible) keysPopup.close()
-        else root.requestClose()
+        else keysButton.forceActiveFocus()
       }
 
       ColumnLayout {
@@ -838,6 +936,7 @@ Item {
             onClicked: root.closeDisplayed()
           }
           Button {
+            id: keysButton
             text: "Keys"
             onClicked: keysPopup.open()
           }
@@ -1492,7 +1591,8 @@ Item {
             TextEdit {
               Layout.fillWidth: true
               text: "Global — the container's map, in force in "
-                + "every instance (declared in keys.json)."
+                + "every instance (keys.json: the SOM-DOC-11058 "
+                + "global map, declared as data)."
               readOnly: true
               selectByMouse: true
               color: Color.accent
@@ -1515,14 +1615,36 @@ Item {
                   font.pixelSize: Style.font.caption
                   wrapMode: TextEdit.Wrap
                 }
-                TextEdit {
+                ColumnLayout {
                   Layout.fillWidth: true
-                  text: String(modelData.gloss || "")
-                  readOnly: true
-                  selectByMouse: true
-                  color: Color.foreground
-                  font.pixelSize: Style.font.caption
-                  wrapMode: TextEdit.Wrap
+                  spacing: 0
+                  TextEdit {
+                    Layout.fillWidth: true
+                    text: String(modelData.gloss || "")
+                    readOnly: true
+                    selectByMouse: true
+                    color: Color.foreground
+                    font.pixelSize: Style.font.caption
+                    wrapMode: TextEdit.Wrap
+                  }
+                  TextEdit {
+                    Layout.fillWidth: true
+                    visible: !!modelData.context
+                      || !!modelData.shadows
+                    text: (modelData.context
+                           ? "holds: " + String(modelData.context)
+                           : "")
+                      + (modelData.context && modelData.shadows
+                         ? " · " : "")
+                      + (modelData.shadows
+                         ? "shadows " + String(modelData.shadows)
+                           + " (KB6)" : "")
+                    readOnly: true
+                    selectByMouse: true
+                    color: Color.accent
+                    font.pixelSize: Style.font.caption
+                    wrapMode: TextEdit.Wrap
+                  }
                 }
               }
             }
@@ -1545,9 +1667,13 @@ Item {
 
             TextEdit {
               Layout.fillWidth: true
-              visible: !root.displayedSurface
+              visible: (!root.displayedSurface
                 || !root.displayedSurface.keys
-                || root.displayedSurface.keys.length === 0
+                || root.displayedSurface.keys.length === 0)
+                && !(root.displayedSurface
+                     && root.displayedSurface.keysProblems
+                     && root.displayedSurface.keysProblems.length
+                       > 0)
               text: root.displayedSurface
                 ? "This panel declares no keys of its own — "
                   + "the global map above is the whole map here."
@@ -1576,16 +1702,57 @@ Item {
                   font.pixelSize: Style.font.caption
                   wrapMode: TextEdit.Wrap
                 }
-                TextEdit {
+                ColumnLayout {
                   Layout.fillWidth: true
-                  text: String(modelData.gloss || "")
-                  readOnly: true
-                  selectByMouse: true
-                  color: Color.foreground
-                  font.pixelSize: Style.font.caption
-                  wrapMode: TextEdit.Wrap
+                  spacing: 0
+                  TextEdit {
+                    Layout.fillWidth: true
+                    text: String(modelData.gloss || "")
+                    readOnly: true
+                    selectByMouse: true
+                    color: Color.foreground
+                    font.pixelSize: Style.font.caption
+                    wrapMode: TextEdit.Wrap
+                  }
+                  TextEdit {
+                    Layout.fillWidth: true
+                    visible: !!modelData.context
+                      || !!modelData.shadows
+                    text: (modelData.context
+                           ? "holds: " + String(modelData.context)
+                           : "")
+                      + (modelData.context && modelData.shadows
+                         ? " · " : "")
+                      + (modelData.shadows
+                         ? "shadows " + String(modelData.shadows)
+                           + " (KB6)" : "")
+                    readOnly: true
+                    selectByMouse: true
+                    color: Color.accent
+                    font.pixelSize: Style.font.caption
+                    wrapMode: TextEdit.Wrap
+                  }
                 }
               }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              visible: !!root.displayedSurface
+                && !!root.displayedSurface.keysProblems
+                && root.displayedSurface.keysProblems.length > 0
+              text: "Declaration problems in this panel's map — "
+                + "stated here, never fatal; the readable rows "
+                + "above still apply:\n"
+                + (root.displayedSurface
+                   && root.displayedSurface.keysProblems
+                   ? root.displayedSurface.keysProblems.join("\n")
+                   : "")
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
             }
           }
         }

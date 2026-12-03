@@ -93,9 +93,33 @@ class ContainerCase(unittest.TestCase):
                             "stateKey": "preflight",
                             "pattern": "runs.jsonl"}],
                        "keys": [{"key": "Ctrl+R",
-                                 "action": "run",
+                                 "action": "bin/preflight-run",
                                  "gloss": "Run the selected "
-                                          "checks"}]}})
+                                          "checks",
+                                 "scope": "panel"},
+                                {"key": "Ctrl+Return",
+                                 "action": "bin/preflight-remedy",
+                                 "gloss": "Run the remedy for "
+                                          "the selected result",
+                                 "scope": "panel",
+                                 "context": "Results tab"},
+                                {"key": "Ctrl+Alt+C",
+                                 "action": "ui.capture",
+                                 "gloss": "A chord in the "
+                                          "container's family",
+                                 "scope": "panel"},
+                                {"key": "Ctrl+U",
+                                 "action":
+                                     "bin/preflight-update-check",
+                                 "gloss": "Check, with a shadow "
+                                          "declared over a "
+                                          "reserved action",
+                                 "scope": "panel",
+                                 "context": "State tab",
+                                 "shadows": "container.capture"},
+                                {"action": "ui.broken",
+                                 "gloss": "An entry with no "
+                                          "key"}]}})
         plugin(self.plugins, "somacomarchy.plain",
                "somacomarchy.plain", {
                    "surface": "plain", "displayName": "Plain",
@@ -173,14 +197,57 @@ class ContainerCase(unittest.TestCase):
 
     def test_keys_ride_the_probe(self):
         probe = self.verb_json("container-probe")
-        self.assertTrue(probe["keys"]["global"])
+        # The global map is the adopted SOM-DOC-11058 map:
+        # thirteen entries, namespaced actions, global scope.
+        self.assertEqual(len(probe["keys"]["global"]), 13)
         actions = {k["action"] for k in probe["keys"]["global"]}
-        self.assertIn("shortcuts", actions)
+        self.assertIn("container.shortcuts", actions)
+        self.assertIn("container.capture", actions)
+        self.assertTrue(all(k["scope"] == "global"
+                            for k in probe["keys"]["global"]))
+        chords = {k["key"] for k in probe["keys"]["global"]}
+        self.assertIn("Ctrl+Alt+C", chords)
+        self.assertNotIn("Ctrl+Shift+C", chords)
         by_surface = {s["surface"]: s["keys"]
                       for s in probe["surfaces"]}
         self.assertEqual(by_surface["conversation"], [])
         self.assertEqual(by_surface["preflight"][0]["key"],
                          "Ctrl+R")
+
+    def test_keymap_full_shape_rides_and_problems_are_stated(self):
+        # The preflight fixture declares the full KB2 shape:
+        # a context-carrying entry (a clean row), a chord in
+        # the reserved Ctrl+Alt family, a shadows declaration
+        # over a reserved action, and an entry missing its
+        # key. The surface is still admitted and displayed;
+        # the readable rows carry context/shadows verbatim,
+        # and every defect is a stated problem, not a refusal.
+        probe = self.verb_json("container-probe")
+        admitted = {s["surface"] for s in probe["surfaces"]}
+        self.assertIn("preflight", admitted)
+        surf = {s["surface"]: s for s in probe["surfaces"]}
+        rows = surf["preflight"]["keys"]
+        by_key = {r["key"]: r for r in rows}
+        self.assertEqual(by_key["Ctrl+Return"]["context"],
+                         "Results tab")
+        self.assertEqual(by_key["Ctrl+U"]["shadows"],
+                         "container.capture")
+        self.assertEqual(by_key["Ctrl+U"]["context"],
+                         "State tab")
+        # The keyless entry is not a row; it is a problem.
+        self.assertNotIn("ui.broken",
+                         {r["action"] for r in rows})
+        problems = "\n".join(surf["preflight"]["keysProblems"])
+        self.assertIn("Ctrl+Alt+C", problems)
+        self.assertIn("reserved", problems)
+        self.assertIn("shadows", problems)
+        self.assertIn("lacks", problems)
+        # The well-formed fixture surface states no problems.
+        self.assertEqual(surf["conversation"]["keysProblems"],
+                         [])
+        # And admission itself is untouched by the defects.
+        inst = self.admit("preflight")
+        self.assertEqual(inst["state"], "open")
 
     # ---- admission ----
 
@@ -351,9 +418,15 @@ class ContainerCase(unittest.TestCase):
                 ROOT, entry)), entry)
         keys = json.loads(open(os.path.join(
             ROOT, "keys.json"), encoding="utf-8").read())
+        # keys.json is the shipped copy of the SOM-DOC-11058
+        # global map: the stamp rides the file, every entry
+        # carries the full shape at global scope.
+        self.assertEqual(keys["stamp"], "SOM-DOC-11058")
+        self.assertEqual(len(keys["keys"]), 13)
         for entry in keys["keys"]:
             self.assertTrue(entry["key"] and entry["action"]
                             and entry["gloss"])
+            self.assertEqual(entry["scope"], "global")
 
     def test_qml_delimiter_balance(self):
         def scan(src):
