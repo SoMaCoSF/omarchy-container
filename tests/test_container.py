@@ -973,6 +973,70 @@ class ContainerCase(unittest.TestCase):
         self.assertLess(src.index("id: widgetStrip"),
                         src.index('text: "Capture"'))
 
+    def test_header_layout_structure(self):
+        # The v0.3.2 guards for the device defect of
+        # 2026-12-03 ~00:31 PT: the unconstrained strip plus
+        # the floored-by-nothing identity line collapsed the
+        # identity to a one-character column whose height
+        # pushed the seats and the content out of the window.
+        # These pin STRUCTURE, not pixels — QML rendering
+        # stays box-verified only.
+        with open(os.path.join(ROOT, "Panel.qml"),
+                  encoding="utf-8") as fh:
+            src = fh.read()
+        # The header row is the root column's first item and
+        # the seat row its second: nothing renders above the
+        # header, and the seats directly follow it.
+        col = src.index("ColumnLayout {")
+        hdr = src.index("id: headerRow")
+        seats = src.index("id: seatRow")
+        self.assertLess(col, hdr)
+        self.assertLess(hdr, seats)
+        header = src[hdr:seats]
+        # The header row itself carries a height cap.
+        self.assertIn("Layout.maximumHeight", header)
+        # The identity line: fillWidth (the flexible
+        # element) WITH a minimum width, single-line, and a
+        # one-line height cap — it clips, it never wraps
+        # into a column and never collapses to a sliver.
+        ident = src[src.index("id: identityLine"):seats]
+        self.assertIn("Layout.fillWidth: true", ident)
+        self.assertIn("Layout.minimumWidth", ident)
+        self.assertIn("Layout.maximumHeight", ident)
+        self.assertIn("wrapMode: TextEdit.NoWrap", ident)
+        self.assertNotIn("wrapMode: TextEdit.Wrap\n", ident)
+        # The strip's chips: both TextEdits width-capped,
+        # height-capped, and single-line.
+        strip = src[src.index("id: widgetStrip"):
+                    src.index("id: identityLine")]
+        self.assertGreaterEqual(
+            strip.count("Layout.maximumWidth"), 2)
+        self.assertGreaterEqual(
+            strip.count("Layout.maximumHeight"), 2)
+        self.assertGreaterEqual(
+            strip.count("wrapMode: TextEdit.NoWrap"), 2)
+        # The seat row is unconditional chrome: no visible
+        # binding on the row itself (its only conditional
+        # child is the notice text, which is content, not
+        # the row).
+        row_head = src[seats:src.index('text: "Content"',
+                                        seats)]
+        self.assertNotIn("visible:", row_head)
+
+    def test_open_lands_on_fleet_seat(self):
+        # A generic open lands on the Fleet seat (v0.3.2):
+        # no invocation carries a target instance (the bar
+        # toggles with no payload, the door summons with
+        # "{}"), so open() itself selects the seat. The
+        # in-panel fleet acts keep their Content landing.
+        with open(os.path.join(ROOT, "Panel.qml"),
+                  encoding="utf-8") as fh:
+            src = fh.read()
+        body = src[src.index("function open(payloadJson)"):
+                   src.index("function close()")]
+        self.assertIn('root.showSeat("fleet")', body)
+        self.assertIn('root.view = "content"', src)
+
     # ---- tree shape ----
 
     def test_manifest_and_entry_points(self):

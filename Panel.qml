@@ -62,6 +62,27 @@ import qs.Commons
 // TextEdits and a canvas, all selectable or drawn, nothing
 // clipped.
 //
+// v0.3.2 corrects that geometry claim, on device evidence
+// (OMEN-02, 2026-12-03 ~00:31 PT): the strip as shipped in
+// v0.3.0 carried NO layout constraints, and the header's
+// one flexible element — the identity line, Layout.fillWidth
+// with wrapMode Wrap and no floor — absorbed the whole
+// deficit when the row over-subscribed under the box's font
+// metrics. Squeezed to a sliver, the identity wrapped its
+// unbreakable session string a character per line, its
+// height exploded, the header row grew to fill the window,
+// and the seat row and the content were pushed out of the
+// window entirely. The strip's readings were true; the
+// geometry was the defect. The discipline now, all of it
+// pinned by the suite's structural guards: every TextEdit
+// in the header is single-line (NoWrap) and height-capped
+// at one line; the strip's chips are width-capped; the
+// identity line keeps fillWidth but with a minimum width,
+// so an over-subscribed header degrades to clipped chip or
+// identity text — never to a collapsed column; the header
+// row itself carries a height cap. A generic open also
+// lands on the Fleet seat since v0.3.2 (see open()).
+//
 // OPEN-6 (the loading mechanism): the container instantiates
 // the displayed surface's declared content component with a
 // QML Loader, by absolute file path into the surface's own
@@ -296,6 +317,21 @@ Item {
   }
 
   function open(payloadJson) {
+    // A generic open lands on the Fleet seat (v0.3.2).
+    // Every arrival at this door is generic: the bar
+    // widget's panels entry toggles the plugin with no
+    // payload, the door (omarchy-shell
+    // somacomarchy.container open) summons with an empty
+    // payload ("{}"), and no invocation anywhere names a
+    // target instance — instance display is an in-panel act
+    // (container-state display, the Fleet board's Open), not
+    // a summon shape. There is therefore no distinguishing
+    // signal to read in payloadJson, and the God's View
+    // board is the landing the founder asked the bar entry
+    // for. An in-panel fleet admit/open still lands on the
+    // instance's Content seat (fleetActProcess), and the
+    // seat buttons and chords move from Fleet as usual.
+    root.showSeat("fleet")
     window.visible = true
     probe.refresh()
   }
@@ -1031,8 +1067,18 @@ Item {
         spacing: Style.space(8)
 
         // ---------- header (CT1-CT6) ----------
+        // The header is the root column's first item and its
+        // height is fixed by its controls: every text element
+        // in it is single-line and height-capped (v0.3.2), and
+        // the row itself carries a cap, so header text can
+        // never inflate the row and push the seats and the
+        // content out of the window (the device defect of
+        // 2026-12-03 ~00:31 PT — see the note at the top of
+        // this file).
         RowLayout {
+          id: headerRow
           Layout.fillWidth: true
+          Layout.maximumHeight: 64
           spacing: Style.space(8)
 
           Canvas {
@@ -1123,19 +1169,34 @@ Item {
                   }
                 }
                 TextEdit {
+                  // A chip's value: sized to content, capped
+                  // (v0.3.2). NoWrap + clip + the caps are
+                  // what keep the strip from ever again
+                  // taking the header's width hostage — a
+                  // long reading clips at its cap instead of
+                  // squeezing a sibling.
+                  Layout.maximumWidth: 150
+                  Layout.maximumHeight: 26
+                  clip: true
                   text: modelData.type === "state"
                     && modelData.short
                     ? modelData.short : modelData.text
                   readOnly: true
                   selectByMouse: true
+                  wrapMode: TextEdit.NoWrap
                   font.bold: true
                   font.pixelSize: Style.font.body
                   color: root.widgetColor(modelData.grade)
                 }
                 TextEdit {
+                  // A chip's gloss: the same discipline.
+                  Layout.maximumWidth: 170
+                  Layout.maximumHeight: 24
+                  clip: true
                   text: modelData.gloss
                   readOnly: true
                   selectByMouse: true
+                  wrapMode: TextEdit.NoWrap
                   font.pixelSize: Style.font.caption
                   color: Qt.darker(Color.foreground, 1.6)
                 }
@@ -1144,7 +1205,21 @@ Item {
           }
 
           TextEdit {
+            id: identityLine
+            // The header's flexible element — and, since
+            // v0.3.2, a floored one. fillWidth absorbs the
+            // row's slack as it did in the working builds,
+            // but minimumWidth ends the collapse: this line
+            // can no longer be squeezed to a sliver.
+            // NoWrap + clip + the one-line height cap end
+            // the other half of the defect: a too-long
+            // identity clips its tail (the full text stays
+            // selectable and copyable) instead of wrapping
+            // into a column whose height eats the window.
             Layout.fillWidth: true
+            Layout.minimumWidth: 220
+            Layout.maximumHeight: 24
+            clip: true
             text: root.displayed
               ? root.displayedPanelId + "  ·  session "
                 + root.displayedSession
@@ -1153,7 +1228,7 @@ Item {
             selectByMouse: true
             color: Color.foreground
             font.pixelSize: Style.font.caption
-            wrapMode: TextEdit.Wrap
+            wrapMode: TextEdit.NoWrap
           }
 
           Button {
@@ -1190,6 +1265,7 @@ Item {
         }
 
         RowLayout {
+          id: seatRow
           Layout.fillWidth: true
           spacing: Style.space(8)
 
