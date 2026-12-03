@@ -17,11 +17,17 @@ import qs.Commons
 // close is reported back through the injected `shell` facade.
 //
 // Header (CT1-CT6): the hex mark, the switcher — since
-// v0.2.0 the God's View switcher: admitted instances,
+// v0.2.0 the fleet-aware switcher: admitted instances,
 // admissible surfaces not yet instanced, and every remaining
 // fleet row greyed with its state (installed-unregistered,
 // not-installed, package-route), the greyed fleet rows being
-// select-to-act through bin/container-fleet — the
+// select-to-act through bin/container-fleet. The God's View
+// itself is the Fleet seat (v0.3.1): the switcher stayed an
+// instance switcher — the fleet board is its own seat beside
+// Content and State, every fleet row rendered with its
+// state, its version pair, and its act as a real button
+// (containerlib.fleet_action derives the offer; the button
+// rides bin/container-fleet act) — the
 // displayed instance's panel id and session UUID, and the
 // container verbs — Capture (CT8, the conversation surface's
 // Omasnap route via bin/container-capture), Detach (CT9: the
@@ -113,11 +119,42 @@ Item {
   // View state: "content" (the displayed instance's component
   // plus its artifact door), "state" (the container's own
   // truth: identity, instances, the fleet states, records, the
-  // session lookup), "settings" (the container's own panel
-  // controls), or "docs" (the files this tree ships). Settings
-  // and Docs are their own seats since v0.2.0 — they sat inside
-  // State in v1 and the founder asked why they were there.
+  // session lookup), "fleet" (the God's View board: every
+  // fleet row with its state, version pair, and act), "settings"
+  // (the container's own panel controls), or "docs" (the files
+  // this tree ships). Settings and Docs are their own seats
+  // since v0.2.0 — they sat inside State in v1 and the founder
+  // asked why they were there; Fleet is its own seat since
+  // v0.3.1 — it sat inside State as a text list and the
+  // founder reported there was no God's View to be found.
   property string view: "content"
+
+  // Seat selection — the buttons and the seat chords
+  // (Ctrl+Alt+Shift+1-5, declared order) are the same act.
+  // Showing a seat refreshes what it reads: State runs its
+  // update check, Fleet re-probes the board, Docs loads its
+  // list. The seat chords live in the container's Ctrl+Alt
+  // family (KB5): Alt+<n> is the panel tab grammar (KB8a)
+  // and the global map claiming it would collide with every
+  // panel map in both audits — the coordination is recorded
+  // in the SOM-DOC-11058 record (KEYBINDINGS.md).
+  function showSeat(name) {
+    view = name
+    if (name === "state" && !updateCheck) runUpdateCheck()
+    else if (name === "fleet") probe.refresh()
+    else if (name === "docs" && docsList.length === 0)
+      loadDocs()
+  }
+
+  // One Fleet-seat row's act: the button IS the tap; the act
+  // rides bin/container-fleet act like the switcher's greyed
+  // rows, and fleetActProcess reports and re-probes.
+  function fleetRowAct(row) {
+    if (!row || !row.action || !row.action.kind) return
+    fleetActProcess.command = [fleetPath, "act",
+                               String(row.panelId)]
+    fleetActProcess.running = true
+  }
 
   // The displayed instance and its surface registration, from
   // the probe (the verbs' persisted truth — never re-derived
@@ -592,6 +629,15 @@ Item {
         else if (out && out.ran && out.act === "update")
           root.notice = "update launched in a terminal — "
             + "that panel's own update verb is running"
+        else if (out && out.ran && out.act === "admit") {
+          root.notice = "admitted — the surface is displayed "
+            + "in the Content seat"
+          root.view = "content"
+        } else if (out && out.ran && out.act === "open") {
+          root.notice = "opened — the panel is displayed in "
+            + "the Content seat"
+          root.view = "content"
+        }
         else if (out && out.offered === false)
           root.notice = String(out.reason || "no act offered")
         else if (out && out.error)
@@ -926,6 +972,30 @@ Item {
     sequence: "Ctrl+Alt+9"
     onActivated: root.displayInstanceAt(8)
   }
+  // The seats in declared order (container.selectSeat):
+  // Content, State, Fleet, Settings, Docs. Numbered chords
+  // in the container's Ctrl+Alt family — Alt+<n> is the
+  // panel tab grammar (KB8a) and stays the panels'.
+  Shortcut {
+    sequence: "Ctrl+Alt+Shift+1"
+    onActivated: root.showSeat("content")
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+Shift+2"
+    onActivated: root.showSeat("state")
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+Shift+3"
+    onActivated: root.showSeat("fleet")
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+Shift+4"
+    onActivated: root.showSeat("settings")
+  }
+  Shortcut {
+    sequence: "Ctrl+Alt+Shift+5"
+    onActivated: root.showSeat("docs")
+  }
 
   FloatingWindow {
     id: window
@@ -1125,28 +1195,27 @@ Item {
           Button {
             text: "Content"
             highlighted: root.view === "content"
-            onClicked: root.view = "content"
+            onClicked: root.showSeat("content")
           }
           Button {
             text: "State"
             highlighted: root.view === "state"
-            onClicked: {
-              root.view = "state"
-              if (!root.updateCheck) root.runUpdateCheck()
-            }
+            onClicked: root.showSeat("state")
+          }
+          Button {
+            text: "Fleet"
+            highlighted: root.view === "fleet"
+            onClicked: root.showSeat("fleet")
           }
           Button {
             text: "Settings"
             highlighted: root.view === "settings"
-            onClicked: root.view = "settings"
+            onClicked: root.showSeat("settings")
           }
           Button {
             text: "Docs"
             highlighted: root.view === "docs"
-            onClicked: {
-              root.view = "docs"
-              if (root.docsList.length === 0) root.loadDocs()
-            }
+            onClicked: root.showSeat("docs")
           }
           TextEdit {
             Layout.fillWidth: true
@@ -1414,11 +1483,10 @@ Item {
 
             TextEdit {
               Layout.fillWidth: true
-              text: "Fleet — God's View: every panel in the "
-                + "index, graded against this box. Greyed "
-                + "states are the switcher's greyed rows: "
-                + "selecting one acts (install the missing, "
-                + "update the stale) — the selection is the tap."
+              text: "Fleet — every panel in the index, "
+                + "graded against this box. The Fleet seat "
+                + "renders these same rows as the God's View "
+                + "board, each with its act on its row."
               readOnly: true
               selectByMouse: true
               color: Color.foreground
@@ -1566,6 +1634,107 @@ Item {
               }
             }
 
+          }
+        }
+
+        // ---------- fleet view (the God's View board) ----------
+        Flickable {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          visible: root.view === "fleet"
+          contentWidth: width
+          contentHeight: fleetCol.implicitHeight
+          clip: true
+          ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+          }
+
+          ColumnLayout {
+            id: fleetCol
+            width: parent.width
+            spacing: Style.space(10)
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: "Fleet — God's View: every panel in the "
+                + "index, graded against this box. Each row "
+                + "carries its state, its version pair where "
+                + "known, and its act as a button — the "
+                + "button is the tap, and the act rides "
+                + "bin/container-fleet act, receipted. A row "
+                + "with no act states why not. The board "
+                + "refreshes when shown and after an act "
+                + "returns."
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.body
+              wrapMode: TextEdit.Wrap
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              visible: probe.fleet.length === 0
+              text: "No fleet rows yet — the probe has not "
+                + "landed, or the index and the plugins dir "
+                + "are both empty on this box."
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            Repeater {
+              model: probe.fleet
+              delegate: RowLayout {
+                Layout.fillWidth: true
+                spacing: Style.space(8)
+
+                TextEdit {
+                  Layout.fillWidth: true
+                  text: String(modelData.name
+                               || modelData.panelId || "")
+                    + " · " + String(modelData.state || "")
+                    + (modelData.installedVersion
+                       ? " · installed "
+                         + String(modelData.installedVersion)
+                       : "")
+                    + (modelData.indexVersion
+                       ? " · index "
+                         + String(modelData.indexVersion)
+                       : "")
+                    + (modelData.action
+                       && modelData.action.whyNot
+                       ? " — "
+                         + String(modelData.action.whyNot)
+                       : (modelData.reason
+                          && modelData.action
+                          && modelData.action.kind
+                          ? " — " + String(modelData.reason)
+                          : ""))
+                  readOnly: true
+                  selectByMouse: true
+                  color: (modelData.state
+                          === "installed-unregistered"
+                          || modelData.state === "not-installed"
+                          || modelData.state
+                            === "package-route")
+                    ? Qt.darker(Color.foreground, 1.6)
+                    : Color.foreground
+                  font.pixelSize: Style.font.caption
+                  wrapMode: TextEdit.Wrap
+                }
+                Button {
+                  text: modelData.action
+                    ? String(modelData.action.label || "")
+                    : ""
+                  visible: !!(modelData.action
+                              && modelData.action.kind)
+                  onClicked: root.fleetRowAct(modelData)
+                }
+              }
+            }
           }
         }
 
