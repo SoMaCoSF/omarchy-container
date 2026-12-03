@@ -105,6 +105,9 @@ Item {
     && status.mem.present)
   readonly property var updateCheck: status && status.updateCheck
     ? status.updateCheck : null
+  readonly property var fleetWidgets: status && status.widgets
+    && Array.isArray(status.widgets.fleet)
+    ? status.widgets.fleet : []
 
   function surfaceOf(instance) {
     if (!instance) return null

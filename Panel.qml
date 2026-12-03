@@ -39,6 +39,23 @@ import qs.Commons
 // panel that declares no keys gets the global map alone, stated
 // plainly in the popup.
 //
+// The header also carries the widget strip (§11, v0.3.0):
+// right of the switcher, before the container verbs — the
+// fleet widgets (this tree's widgets.json, the host's own
+// declaration) followed by the displayed instance's declared
+// widgets (its registration's container.widgets). A widget
+// is a reading, not a decoration: the probe resolves each
+// declaration against the records and verbs its source
+// names, and the strip renders the value with its grade on
+// its face — a source that cannot be read renders the
+// grade's state word, never a fabricated number. Series
+// widgets render a sparkline drawn from the container's
+// record log. Chip text is read-only TextEdit with
+// selectByMouse like all chrome text (CT7); the strip's
+// geometry allows it — each chip is a short row of two
+// TextEdits and a canvas, all selectable or drawn, nothing
+// clipped.
+//
 // OPEN-6 (the loading mechanism): the container instantiates
 // the displayed surface's declared content component with a
 // QML Loader, by absolute file path into the surface's own
@@ -113,6 +130,27 @@ Item {
     ? String(displayed.sessionUuid || "") : ""
   readonly property string sessionShort: displayedSession
     ? displayedSession.substring(0, 8) + "…" : "—"
+
+  // The header widget strip (§11): the fleet widgets (the
+  // probe's resolved readings of this tree's own
+  // widgets.json) first, then the displayed instance's
+  // surface widgets from its registration.
+  readonly property var stripWidgets: {
+    var out = []
+    var fleet = probe.fleetWidgets || []
+    for (var i = 0; i < fleet.length; i++) out.push(fleet[i])
+    var surf = displayedSurface
+    if (surf && Array.isArray(surf.widgets))
+      for (var j = 0; j < surf.widgets.length; j++)
+        out.push(surf.widgets[j])
+    return out
+  }
+
+  function widgetColor(grade) {
+    if (grade === "ok") return Color.foreground
+    if (grade === "stale") return Color.accent
+    return Qt.darker(Color.foreground, 1.7)
+  }
 
   // The switcher model — God's View (v0.2.0): the fleet,
   // whole. Open instances first, then admissible surfaces with
@@ -970,6 +1008,66 @@ Item {
                   : Color.foreground
                 font.pixelSize: Style.font.body
                 verticalAlignment: TextEdit.AlignVCenter
+              }
+            }
+          }
+
+          RowLayout {
+            id: widgetStrip
+            spacing: Style.space(12)
+            visible: root.stripWidgets.length > 0
+
+            Repeater {
+              model: root.stripWidgets
+              delegate: RowLayout {
+                spacing: Style.space(4)
+
+                Canvas {
+                  width: 46
+                  height: 14
+                  visible: modelData.type === "series"
+                  property var pts: modelData.points || []
+                  onPtsChanged: requestPaint()
+                  Component.onCompleted: requestPaint()
+                  onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.reset()
+                    if (pts.length < 2) return
+                    var max = 1
+                    for (var i = 0; i < pts.length; i++)
+                      if (pts[i] > max) max = pts[i]
+                    ctx.beginPath()
+                    for (var j = 0; j < pts.length; j++) {
+                      var x = j * (width - 2)
+                        / (pts.length - 1) + 1
+                      var y = height - 2
+                        - (pts[j] / max) * (height - 4)
+                      if (j === 0) ctx.moveTo(x, y)
+                      else ctx.lineTo(x, y)
+                    }
+                    ctx.lineWidth = 1.5
+                    ctx.strokeStyle = root.widgetColor(
+                      modelData.grade)
+                    ctx.stroke()
+                  }
+                }
+                TextEdit {
+                  text: modelData.type === "state"
+                    && modelData.short
+                    ? modelData.short : modelData.text
+                  readOnly: true
+                  selectByMouse: true
+                  font.bold: true
+                  font.pixelSize: Style.font.body
+                  color: root.widgetColor(modelData.grade)
+                }
+                TextEdit {
+                  text: modelData.gloss
+                  readOnly: true
+                  selectByMouse: true
+                  font.pixelSize: Style.font.caption
+                  color: Qt.darker(Color.foreground, 1.6)
+                }
               }
             }
           }

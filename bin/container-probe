@@ -6,7 +6,10 @@ standing (read back from the check verb's persisted result),
 the admissible surfaces with their resolved content paths,
 the installed-but-not-admitted plugins with their reasons,
 the open instances and which is displayed, the settings, the
-record log's recent acts and refusals, and — when the
+record log's recent acts and refusals, the widget strip's
+resolved readings (the fleet widgets from this tree's
+widgets.json and each surface's declared widgets, SOM-DOC-11054
+§11), and — when the
 conversation surface is installed — its probe's server and
 thread, merged in for the docked conversation box (the box
 reuses the conversation surface's own state, never a second
@@ -46,6 +49,21 @@ def main(argv):
     admitted, others = lib.discover()
     data = lib.load_instances()
     records = lib.read_records()
+    fleet_rows = lib.fleet_view()
+    # The widget context (SOM-DOC-11054 §11): every widget
+    # source resolves against what this probe already gathers
+    # — the fleet rows, the instance store, the record log —
+    # plus the state dirs and plugin bins the resolvers read
+    # directly. No new channel is opened for the strip.
+    widget_ctx = {
+        "fleetRows": fleet_rows,
+        "fleetIndexOk": bool(lib.fleet_index()),
+        "instancesData": data,
+        "records": records,
+        "recordsOk": os.path.isfile(lib.records_path()),
+    }
+    fleet_widgets, fleet_widget_problems = lib.resolve_widgets(
+        lib.own_widgets(), widget_ctx)
     update_check = updatelib.read_json_file(
         os.path.join(lib.state_dir(), "update-check.json"))
     surfaces = []
@@ -53,6 +71,8 @@ def main(argv):
         section = reg["container"]
         key_rows, key_problems = lib.keymap_report(
             section.get("keys"))
+        widget_rows, widget_problems = lib.resolve_widgets(
+            section.get("widgets"), widget_ctx)
         surfaces.append({
             "surface": reg["surface"],
             "displayName": reg.get("displayName"),
@@ -63,6 +83,8 @@ def main(argv):
             "artifacts": section.get("artifacts") or [],
             "keys": key_rows,
             "keysProblems": key_problems,
+            "widgets": widget_rows,
+            "widgetsProblems": widget_problems,
             "threadKey": reg.get("threadKey"),
         })
     refusals = [r for r in records
@@ -76,7 +98,16 @@ def main(argv):
         "updateCheck": update_check,
         "surfaces": surfaces,
         "notAdmitted": others,
-        "fleet": lib.fleet_view(),
+        "fleet": fleet_rows,
+        "widgets": {"fleet": fleet_widgets,
+                    "problems": fleet_widget_problems,
+                    "note": "the header strip's readings "
+                            "(SOM-DOC-11054 §11): the fleet "
+                            "widgets from this tree's "
+                            "widgets.json, plus each surface's "
+                            "own declared widgets on its entry "
+                            "above; every reading carries its "
+                            "grade on its face"},
         "instances": data["instances"],
         "displayed": data["displayed"],
         "settings": lib.load_settings(),

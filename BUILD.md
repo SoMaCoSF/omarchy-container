@@ -738,3 +738,138 @@ balance stays green on all four QML files.
   installed-unregistered row once on the box). The CLI's
   data has the same property; the refresh discipline is
   the release, as with the CLI.
+
+## v0.3.0 — the Widget Language (SOM-DOC-11054 §11, 2026-12-02)
+
+Founder ruling ~23:13 PT: "we already speak QML to
+tessera — so direct tessera QML widget seems
+appropriate." The harvests found the prize is the
+CONTRACT — one declared unit, an injected context object,
+the host renders (jankeesvw's omarchy-notification-center
+and kosmosoid's omarchy-desktop-widgets, both MIT,
+SOM-DOC-11059) — and this container already IS a QML host
+whose `containerContext` is that object. No foreign host,
+no new dependency: the widget language is native here,
+contract credited to its origins above and in the spec's
+§11 addendum, which this build implements (clauses
+W1–W9).
+
+```mermaid
+flowchart LR
+  DECL["declarations: a surface's container.widgets + the host's widgets.json"] --> PROBE["container-probe: resolve_widgets against fleet rows / instances / records / state dirs / verb bins"]
+  PROBE --> STRIP["Panel.qml header strip: fleet widgets, then the displayed surface's — value + gloss, grade on the face, series as sparkline"]
+```
+
+**The declaration shape, as built.** An entry is
+`{id, type, source, gloss}`: id a slug unique in its set,
+type one of the closed four (`count`, `state`, `tally`,
+`series`), source a string in the W4 grammar, gloss the
+chip's caption. A surface declares in the `widgets`
+array of its registration's `container` section; the
+fleet widgets declare in this tree's own `widgets.json`
+(the keys.json precedent — the host eats its own
+cooking). Admissibility requires `container.widgets` to
+be a list when present; entry-level problems are stated
+by the probe (`widgetsProblems`), never refusals — the
+keys discipline.
+
+**The source grammar, as built** (`_parse_source` in
+containerlib): `fleet:<field>` (closed field set; v0.3.0
+ships `updatesPending` — installed rows whose readable
+version tuple is behind the index's, counted from the
+same rows the fleet view renders), `instances:<surface>`
+(the instance store), `state:<stateKey>/<file>.json:
+<path>` (the artifact door's base rule — CONTAINER_STATE_
+HOME, else the state home — with the dotted path walked
+key by key), `verb:<panelId>/<bin>:<path>` (the named
+plugin's tree bin run for its single JSON object), and
+`records:<field>[=<value>]@<window>` (the record log,
+series only). Resolution runs entirely through paths the
+container already has; a verb source is the only one that
+executes anything, and it runs a shipped bin of an
+installed plugin, the same trust the fleet's probes
+already run under.
+
+**The reading rule.** Every resolution yields
+`{id, type, gloss, source, grade, text}` — grade `ok`,
+`stale` (a state document whose `checkedAt`/`ts` is older
+than 24h), `absent` (source or named value not on this
+box), `unknown` (unreadable). A non-ok grade renders its
+state word — "not recorded", "none recorded", "unknown"
+— never a fabricated number. `count` renders a number,
+or a list/dict's length; `state` renders its face (a list
+reads as its last entry — a stream states where it
+stands; a dict reads as its summary/state/verdict/status
+field, else "name → outcome") plus a `short` (the face
+before the first " — ", so "NOT READY — …" chips as
+"NOT READY"); `tally` resolves each leg of its
+comma-list source independently and renders "N/M up"
+with absent legs named; `series` buckets the record
+log's matches (at most 48 buckets, window `<n>h`/`<n>d`,
+24h default) and shows the window total beside the
+sparkline.
+
+**The first widgets (W9).** Fleet, in `widgets.json`:
+`updates` (count, `fleet:updatesPending`, "updates
+pending"), `last-heal` (state,
+`state:preflight/last-run.json:heals`, "last heal" — the
+absence is the reading until a heal records; preflight
+v0.4.0's heal lane is what will write it), `services`
+(tally over the tessera and RYD serve probes'
+`server.up`, "services up"), `activity` (series,
+`records:sessionUuid@24h`, "session acts · 24h").
+Conversation v0.4.4 declares `sessions` (count,
+`instances:conversation`); preflight v0.3.1 declares
+`verdict` (state, its last-run `verdict`). The probe
+emits the fleet readings at `widgets.fleet` (plus
+`widgets.problems`) and each surface's at
+`surfaces[].widgets` / `widgetsProblems`.
+
+**The strip.** Panel.qml's header, right of the
+switcher, before the identity line and the container
+verbs: a Repeater over the fleet widgets followed by the
+displayed surface's. Value bold, gloss caption-sized,
+grade carried in the value's color (foreground = ok,
+accent = stale, darker = absent/unknown); a series chip
+draws its sparkline on a 46×14 Canvas from the reading's
+points. CT7: every chip text is a read-only TextEdit with
+selectByMouse — the strip's geometry allows it (each chip
+is a short row; nothing is clipped), so the gloss is
+selectable like all chrome text. Switching instances
+swaps the surface section of the strip; the fleet section
+never moves.
+
+**The validator (W8).** `widget_source_check` shape-
+checks a source: it parses, the closed sets hold, a
+state source stays inside its state dir and names a
+`.json` file, a verb source's bin exists in the named
+plugin's tree. The suite runs it over every source in
+the registrations this release ships — this tree's
+`widgets.json`, omarchy-conversation's and
+preflight-panel's `chat-surface.json` — skip-guarded in a
+bare clone like the discovery regression; a dangling
+source fails the suite.
+
+**Tests.** The suite grows 22 → 27: the four renderers
+against fixture data (fleet fixture + stub serve probes:
+updates "4", services "1/2 up" with legs up/down, verdict
+short "NOT READY", activity 24 points summing to the face
+total), the heal reading and the stale grade, unreadable
+sources rendering state words with the surface still
+admitted, the shipped-registration validator, and the
+strip's structural placement (after the switcher, before
+Capture). Conversation's suites stay green (85) and
+preflight's stays green (42) with their declarations in.
+
+**Remainders, stated plainly.** QML rendering of the
+strip is UNVERIFIED until the box — the suite proves the
+probe's readings and the QML's structure, not pixels.
+The desk/ambient seat (the harvests' Bottom-layer cards)
+is a later layer decision and is NOT in this build —
+header strip only, per the brief. The updates count
+grades only rows whose installed and index versions both
+parse; an unreadable version is never counted pending.
+The last-heal widget reads a `heals` list preflight does
+not write yet — until the heal lane lands it states
+"none recorded", grade absent, which is the honest
+reading.

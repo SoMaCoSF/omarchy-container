@@ -3,7 +3,9 @@
 """Suite for somacomarchy.container: discovery, admission
 (issuance, refusal, ceiling), duplicate, close, persistence,
 the session timeline read, settings, the artifact door, the
-keymap data, QML delimiter balance, and the manifest.
+keymap data, the widget language (§11: declaration parsing,
+the four renderers, the shipped-registration validator),
+QML delimiter balance, and the manifest.
 
 Everything runs against fixture plugin trees in a temp dir
 with a stub mem-add — no real plugins dir, no real memory
@@ -21,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "bin")
@@ -75,7 +78,11 @@ class ContainerCase(unittest.TestCase):
                             "location": "stateDir",
                             "stateKey": "conversation",
                             "pattern": "verdicts.jsonl"}],
-                       "keys": []}})
+                       "keys": [],
+                       "widgets": [
+                           {"id": "sessions", "type": "count",
+                            "source": "instances:conversation",
+                            "gloss": "sessions open"}]}})
         plugin(self.plugins, "somacomarchy.preflight",
                "somacomarchy.preflight", {
                    "surface": "preflight",
@@ -119,7 +126,15 @@ class ContainerCase(unittest.TestCase):
                                  "shadows": "container.capture"},
                                 {"action": "ui.broken",
                                  "gloss": "An entry with no "
-                                          "key"}]}})
+                                          "key"}],
+                       "widgets": [
+                           {"id": "verdict", "type": "state",
+                            "source": "state:preflight/"
+                                      "last-run.json:verdict",
+                            "gloss": "last verdict"},
+                           {"id": "sourceless", "type": "count",
+                            "gloss": "an entry with no "
+                                     "source"}]}})
         plugin(self.plugins, "somacomarchy.plain",
                "somacomarchy.plain", {
                    "surface": "plain", "displayName": "Plain",
@@ -639,6 +654,210 @@ class ContainerCase(unittest.TestCase):
         out = json.loads(proc.stdout)
         self.assertIn(out["state"], ("current", "available",
                                      "ahead", "unknown"))
+
+    # ---- the widget language (§11, v0.3.0) ----
+
+    def _write_preflight_run(self, **extra):
+        run = {"verdict": "NOT READY — 2 required item(s) "
+                          "MISSING",
+               "checkedAt": datetime.now().astimezone()
+               .isoformat(timespec="seconds")}
+        run.update(extra)
+        folder = os.path.join(self.state_home, "omarchy",
+                              "preflight")
+        write(os.path.join(folder, "last-run.json"),
+              json.dumps(run))
+
+    def _fleet_widget(self, probe, wid):
+        for w in probe["widgets"]["fleet"]:
+            if w["id"] == wid:
+                return w
+        self.fail("no fleet widget %s" % wid)
+
+    def _serve_stub(self, dirname, plugin_id, bin_name, payload,
+                    version=None):
+        root = plugin(self.plugins, dirname, plugin_id, None,
+                      content=False)
+        if version:
+            write(os.path.join(root, "manifest.json"),
+                  json.dumps({"id": plugin_id,
+                              "version": version,
+                              "name": dirname}))
+        stub = os.path.join(root, "bin", bin_name)
+        write(stub, "#!/bin/sh\necho '%s'\n"
+              % json.dumps(payload))
+        os.chmod(stub, 0o755)
+        return root
+
+    def test_widgets_resolve_against_real_sources(self):
+        self._fleet_fixture()
+        self._write_preflight_run()
+        self._serve_stub("somacomarchy.tessera",
+                         "somacomarchy.tessera", "tessera-probe",
+                         {"server": {"up": True}},
+                         version="0.12.0")
+        self._serve_stub("somacomarchy.removeyourdata",
+                         "somacomarchy.removeyourdata",
+                         "ryd-probe",
+                         {"server": {"up": False, "port": 8765}},
+                         version="0.5.0")
+        self.admit("conversation")
+        probe = self.verb_json("container-probe")
+        # Updates pending, from the fixture index graded
+        # against the fixture installs: conversation 0.0.1 <
+        # 0.4.3, preflight 0.0.1 < 0.2.4, forma 0.0.1 < 0.3.0,
+        # manager 0.0.1 < 0.1.1 — four. Tessera is current,
+        # RYD has no index row to grade against.
+        updates = self._fleet_widget(probe, "updates")
+        self.assertEqual(updates["grade"], "ok")
+        self.assertEqual(updates["text"], "4")
+        # The services tally: tessera up, RYD down.
+        services = self._fleet_widget(probe, "services")
+        self.assertEqual(services["grade"], "ok")
+        self.assertEqual(services["text"], "1/2 up")
+        legs = {l["name"]: l["state"]
+                for l in services["legs"]}
+        self.assertEqual(legs["tessera"], "up")
+        self.assertEqual(legs["removeyourdata"], "down")
+        # No heals in the run: the absence is the reading.
+        heal = self._fleet_widget(probe, "last-heal")
+        self.assertEqual(heal["grade"], "absent")
+        self.assertEqual(heal["text"], "none recorded")
+        # The activity series: 24 hourly buckets over the
+        # record log; the admission's session-bearing records
+        # are in it, and the points sum to the face total.
+        activity = self._fleet_widget(probe, "activity")
+        self.assertEqual(len(activity["points"]), 24)
+        self.assertEqual(sum(activity["points"]),
+                         int(activity["text"]))
+        self.assertGreaterEqual(int(activity["text"]), 1)
+        # Surface widgets: conversation counts its one open
+        # instance; preflight states its last verdict.
+        surf = {s["surface"]: s for s in probe["surfaces"]}
+        sessions = surf["conversation"]["widgets"][0]
+        self.assertEqual(sessions["grade"], "ok")
+        self.assertEqual(sessions["text"], "1")
+        verdict = surf["preflight"]["widgets"][0]
+        self.assertEqual(verdict["grade"], "ok")
+        self.assertEqual(verdict["short"], "NOT READY")
+        # The malformed entry is a stated problem, and the
+        # surface is admitted regardless.
+        problems = "\n".join(
+            surf["preflight"]["widgetsProblems"])
+        self.assertIn("sourceless", problems)
+        self.assertIn("lacks source", problems)
+
+    def test_widget_heal_reading_and_stale_grade(self):
+        self._write_preflight_run(
+            heals=[{"id": "cargo", "after": "PASS"}])
+        probe = self.verb_json("container-probe")
+        heal = self._fleet_widget(probe, "last-heal")
+        self.assertEqual(heal["grade"], "ok")
+        self.assertIn("cargo", heal["text"])
+        self.assertIn("PASS", heal["text"])
+        # A run three days old grades its verdict widget
+        # stale — stated on the face, value still shown.
+        old = (datetime.now().astimezone()
+               - timedelta(days=3)).isoformat(timespec="seconds")
+        self._write_preflight_run(checkedAt=old)
+        probe = self.verb_json("container-probe")
+        surf = {s["surface"]: s for s in probe["surfaces"]}
+        verdict = surf["preflight"]["widgets"][0]
+        self.assertEqual(verdict["grade"], "stale")
+        self.assertEqual(verdict["short"], "NOT READY")
+
+    def test_widget_unreadable_sources_render_state_words(self):
+        plugin(self.plugins, "somacomarchy.widgety",
+               "somacomarchy.widgety", {
+                   "surface": "widgety",
+                   "displayName": "Widgety",
+                   "adapter": "bin/widgety-context",
+                   "modes": ["plain"], "threadKey": "widgety",
+                   "proposalKinds": [],
+                   "container": {
+                       "content": "Content.qml",
+                       "capabilities": ["detach"],
+                       "keys": [],
+                       "widgets": [
+                           {"id": "gone", "type": "state",
+                            "source": "state:preflight/"
+                                      "absent.json:verdict",
+                            "gloss": "a file that is not there"},
+                           {"id": "noverb", "type": "count",
+                            "source": "verb:somacomarchy."
+                                      "widgety/widgety-probe:"
+                                      "count",
+                            "gloss": "a bin that does not "
+                                     "exist"}]}})
+        probe = self.verb_json("container-probe")
+        surf = {s["surface"]: s for s in probe["surfaces"]}
+        self.assertIn("widgety", surf)
+        by_id = {w["id"]: w
+                 for w in surf["widgety"]["widgets"]}
+        self.assertEqual(by_id["gone"]["grade"], "absent")
+        self.assertEqual(by_id["gone"]["text"], "not recorded")
+        self.assertEqual(by_id["noverb"]["grade"], "absent")
+        self.assertEqual(by_id["noverb"]["text"],
+                         "not recorded")
+        inst = self.admit("widgety")
+        self.assertEqual(inst["state"], "open")
+
+    def test_widget_validator_over_shipped_registrations(self):
+        # The W8 pass over the registrations this release
+        # ships: every declared source resolves in shape
+        # against the real trees (a verb source's bin exists
+        # in the named plugin's tree). Skips in a bare clone,
+        # like the discovery regression.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "containerlib", os.path.join(BIN, "containerlib.py"))
+        lib = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lib)
+        parent = os.path.join(ROOT, "..")
+        siblings = {}
+        for name in os.listdir(parent):
+            man = os.path.join(parent, name, "manifest.json")
+            if not os.path.isfile(man):
+                continue
+            try:
+                with open(man, encoding="utf-8") as fh:
+                    siblings[json.load(fh)["id"]] = \
+                        os.path.join(parent, name)
+            except (OSError, ValueError, KeyError):
+                continue
+        decls = []
+        with open(os.path.join(ROOT, "widgets.json"),
+                  encoding="utf-8") as fh:
+            decls += json.load(fh)["widgets"]
+        for tree_name in ("omarchy-conversation",
+                          "preflight-panel"):
+            path = os.path.join(parent, tree_name,
+                                "chat-surface.json")
+            if not os.path.isfile(path):
+                self.skipTest("shipped surface trees not "
+                              "present beside this tree")
+            with open(path, encoding="utf-8") as fh:
+                reg = json.load(fh)
+            decls += reg["container"].get("widgets") or []
+        self.assertTrue(decls)
+        for decl in decls:
+            for src in decl["source"].split(","):
+                ok, reason = lib.widget_source_check(
+                    src.strip(), verb_roots=siblings)
+                self.assertTrue(ok, "%s: %s" % (src, reason))
+
+    def test_widget_strip_structure(self):
+        with open(os.path.join(ROOT, "Panel.qml"),
+                  encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn("id: widgetStrip", src)
+        self.assertIn("stripWidgets", src)
+        # The strip sits in the header: right of the
+        # switcher, before the container verbs.
+        self.assertLess(src.index("id: switcher"),
+                        src.index("id: widgetStrip"))
+        self.assertLess(src.index("id: widgetStrip"),
+                        src.index('text: "Capture"'))
 
     # ---- tree shape ----
 

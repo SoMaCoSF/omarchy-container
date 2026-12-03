@@ -246,6 +246,11 @@ def admissibility(reg, root):
     keys = section.get("keys", [])
     if not isinstance(keys, list):
         return False, "container.keys must be a list"
+    widgets = section.get("widgets", [])
+    if not isinstance(widgets, list):
+        return False, "container.widgets must be a list"
+    # Widget entry shape is read by widget_report, under the
+    # same stated-never-fatal discipline as keys (§11, W3).
     # Entry-level shape is NOT an admissibility question: the
     # full declaration shape (KB2: key / action / gloss /
     # scope, optional context and shadows) is read by
@@ -867,3 +872,517 @@ def session_timeline(session_uuid):
                     "memReceipt": r.get("memReceipt")}
                    for r in events],
     }
+
+
+# ----------------------------------------------------------------
+# The widget language (v0.3.0 — SOM-DOC-11054 §11).
+#
+# A widget is a READING: a small live value in the container's
+# header strip, declared as data ({id, type, source, gloss})
+# in a surface's registration (container.widgets) or, for the
+# fleet widgets, in the host's own widgets.json — the host
+# eats its own cooking. The contract's shape (one declared
+# unit, an injected context, the host renders) is credited to
+# jankeesvw's notification center and kosmosoid's desktop
+# widgets (both MIT; SOM-DOC-11059) — the vectored-harness
+# doctrine: the contract is harvested, the harness is ours,
+# and no foreign host is taken as a dependency.
+#
+# A source names a record or a verb the value reads, resolved
+# through the container's existing probe/state paths only —
+# never a new channel (W4). A widget whose source cannot be
+# read renders its grade's state word, never a fabricated
+# number (W5): the grade rides on the reading's face exactly
+# as it does on a panel row.
+
+WIDGET_TYPES = ("count", "state", "tally", "series")
+
+# The closed set of fleet aggregates a `fleet:` source may
+# read. A name outside this set does not resolve (W4).
+FLEET_WIDGET_FIELDS = ("updatesPending",)
+
+# A state document carrying a timestamp older than this
+# grades its reading stale — stated on the face, not hidden.
+WIDGET_STALE_AFTER_SEC = 24 * 3600
+
+
+def own_widgets():
+    """The container's OWN widget declaration: widgets.json
+    at the tree root (the keys.json precedent — the host's
+    declarations are data in its own tree). An unreadable
+    file degrades to no fleet widgets, stated by the probe,
+    never a crash."""
+    data = _read_json(os.path.join(plugin_dir(), "widgets.json"))
+    if isinstance(data, dict) \
+            and isinstance(data.get("widgets"), list):
+        return data["widgets"]
+    return []
+
+
+def widget_report(entries):
+    """Read one declaration set into (declarations, problems)
+    — the keymap_report discipline: a well-formed entry is
+    {id, type, source, gloss} with id a slug unique in the
+    set, type one of WIDGET_TYPES, source and gloss non-empty
+    strings. A malformed entry is a stated problem, never a
+    refusal of the surface and never a rendered widget."""
+    decls, problems = [], []
+    if entries is None:
+        return decls, problems
+    if not isinstance(entries, list):
+        return decls, ["container.widgets is not a list — "
+                       "the declared widgets could not be read"]
+    seen = set()
+    for idx, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            problems.append("widgets entry %d is not an "
+                            "object — not rendered" % (idx + 1))
+            continue
+        missing = [f for f in ("id", "type", "source", "gloss")
+                   if not isinstance(entry.get(f), str)
+                   or not entry.get(f)]
+        if missing:
+            problems.append(
+                "widgets entry %s lacks %s — not rendered"
+                % (repr(entry.get("id") or ("#%d" % (idx + 1))),
+                   ", ".join(missing)))
+            continue
+        if not _SLUG.match(entry["id"]):
+            problems.append("widget id %r is not a slug — "
+                            "not rendered" % entry["id"])
+            continue
+        if entry["id"] in seen:
+            problems.append("widget id %r is declared twice "
+                            "— the second is not rendered"
+                            % entry["id"])
+            continue
+        if entry["type"] not in WIDGET_TYPES:
+            problems.append(
+                "widget %r declares type %r — the types are "
+                "count, state, tally, series; not rendered"
+                % (entry["id"], entry["type"]))
+            continue
+        seen.add(entry["id"])
+        decls.append(entry)
+    return decls, problems
+
+
+# ----------------------------------------------------------------
+# Sources (W4). Grammar:
+#   fleet:<field>                     a fleet-view aggregate
+#   instances:<surface>               open instances of a surface
+#   state:<stateKey>/<rel>:<path>     a JSON document under a
+#                                     surface's state dir (the
+#                                     artifact door's base rule)
+#   verb:<panelId>/<bin>:<path>       a plugin tree's bin verb,
+#                                     run for its JSON object
+#   records:<field>[=<value>]@<win>   the container's own record
+#                                     log, filtered (series only)
+# <path> is a dotted JSON path; <win> is <n>h or <n>d (24h when
+# omitted).
+
+def _parse_source(source):
+    """Parse one source into (scheme, parts); on failure
+    (None, reason). Shape only — existence is resolution's
+    question, answered with a grade, never an exception."""
+    if not isinstance(source, str) or ":" not in source:
+        return None, "a source names a scheme: %r" % (source,)
+    scheme, rest = source.split(":", 1)
+    if scheme == "fleet":
+        if rest not in FLEET_WIDGET_FIELDS:
+            return None, "unknown fleet field %r — the set " \
+                         "is %s" % (rest,
+                                    ", ".join(FLEET_WIDGET_FIELDS))
+        return ("fleet", (rest,)), ""
+    if scheme == "instances":
+        if not _SLUG.match(rest):
+            return None, "instances: names a surface slug, " \
+                         "got %r" % rest
+        return ("instances", (rest,)), ""
+    if scheme == "state":
+        filepart, sep, path = rest.rpartition(":")
+        key, slash, rel = filepart.partition("/")
+        if not sep or not slash or not path:
+            return None, "state: wants " \
+                         "state:<key>/<file>.json:<path>"
+        if not _SLUG.match(key) or os.path.isabs(rel) \
+                or ".." in rel.split("/") \
+                or not rel.endswith(".json"):
+            return None, "state: the file must be a .json " \
+                         "under the surface's state dir"
+        return ("state", (key, rel, path)), ""
+    if scheme == "verb":
+        filepart, sep, path = rest.rpartition(":")
+        panel_id, slash, bin_name = filepart.partition("/")
+        if not sep or not slash or not path:
+            return None, "verb: wants " \
+                         "verb:<panelId>/<bin>:<path>"
+        if not panel_id or "/" in bin_name or ".." in bin_name:
+            return None, "verb: the bin stays inside the " \
+                         "plugin tree's bin/"
+        return ("verb", (panel_id, bin_name, path)), ""
+    if scheme == "records":
+        filt, at, window = rest.rpartition("@")
+        if not at:
+            filt, window = rest, "24h"
+        field, eq, value = filt.partition("=")
+        if not field or not re.match(r"^\d+[hd]$", window):
+            return None, "records: wants records:<field>" \
+                         "[=<value>]@<n>h|<n>d"
+        return ("records", (field, value if eq else None,
+                            window)), ""
+    return None, "unknown source scheme %r" % scheme
+
+
+def widget_source_check(source, verb_roots=None):
+    """Shape-level validation of one declared source (the
+    suite's validator pass, W8 — the keybindings validator's
+    discipline): the source parses, the closed sets hold,
+    and a verb source's bin exists in the named plugin's
+    tree when verb_roots (panelId -> tree root) supplies it.
+    Returns (ok, reason)."""
+    parsed, reason = _parse_source(source)
+    if parsed is None:
+        return False, reason
+    if parsed[0] == "verb" and verb_roots is not None:
+        panel_id, bin_name, _path = parsed[1]
+        root = verb_roots.get(panel_id)
+        if root is None:
+            return False, "no tree known for %s" % panel_id
+        if not os.path.isfile(os.path.join(root, "bin",
+                                           bin_name)):
+            return False, "bin/%s does not exist in %s's tree" \
+                % (bin_name, panel_id)
+    return True, ""
+
+
+def _json_path(data, path):
+    """Walk a dotted path; (found, value). Numeric segments
+    index lists."""
+    cur = data
+    if path in ("", "."):
+        return True, cur
+    for seg in path.split("."):
+        if isinstance(cur, dict) and seg in cur:
+            cur = cur[seg]
+        elif isinstance(cur, list) and seg.isdigit() \
+                and int(seg) < len(cur):
+            cur = cur[int(seg)]
+        else:
+            return False, None
+    return True, cur
+
+
+def _state_base():
+    """The fleet's state base — the artifact door's rule
+    (CONTAINER_STATE_HOME, else <state home>/omarchy)."""
+    return os.environ.get("CONTAINER_STATE_HOME") \
+        or os.path.join(state_home(), "omarchy")
+
+
+def _verb_json(panel_id, bin_name):
+    """Run bin/<bin_name> in the named plugin's installed
+    tree and parse its single JSON object. Returns
+    (doc, state): state "ok", "absent" (the plugin or the
+    bin is not on this box), or "failed" (it ran and did
+    not answer with a JSON object)."""
+    inst = _installed_dirs().get(panel_id)
+    if inst is None:
+        return None, "absent"
+    path = os.path.join(inst["root"], "bin", bin_name)
+    if not os.path.isfile(path):
+        return None, "absent"
+    try:
+        proc = subprocess.run([path], capture_output=True,
+                              text=True, timeout=15)
+        doc = json.loads(proc.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None, "failed"
+    if not isinstance(doc, dict):
+        return None, "failed"
+    return doc, "ok"
+
+
+def _parse_ts(text):
+    if not isinstance(text, str):
+        return None
+    try:
+        return datetime.fromisoformat(
+            text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _version_key(value):
+    if not isinstance(value, str):
+        return None
+    parts = re.findall(r"\d+", value)
+    if not parts:
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def _updates_pending(rows):
+    """Fleet rows whose installed copy is behind the index —
+    plugin-route rows with both versions readable and the
+    installed tuple strictly older. A row whose versions
+    cannot be read is not counted: the count never guesses."""
+    n = 0
+    for row in rows or []:
+        if row.get("route") != "plugin":
+            continue
+        if row.get("state") not in ("admitted", "registered",
+                                    "installed-unregistered"):
+            continue
+        inst = _version_key(row.get("installedVersion"))
+        idx = _version_key(row.get("indexVersion"))
+        if inst is not None and idx is not None and inst < idx:
+            n += 1
+    return n
+
+
+def _source_value(parsed, ctx):
+    """Resolve a parsed non-records source to
+    {"status", "value", "stale"}: status "ok" (the value was
+    read), "absent" (the source itself is not on this box —
+    no file, no bin, no plugin), "missing" (the source read
+    fine; the named value is not in it), or "unknown" (the
+    source could not be read). The grade discipline (W5)
+    starts here: a non-ok status never yields a value."""
+    scheme, parts = parsed
+    if scheme == "fleet":
+        if not ctx.get("fleetIndexOk"):
+            return {"status": "unknown", "value": None,
+                    "stale": False}
+        return {"status": "ok",
+                "value": _updates_pending(ctx.get("fleetRows")),
+                "stale": False}
+    if scheme == "instances":
+        data = ctx.get("instancesData") or {}
+        n = sum(1 for i in data.get("instances", [])
+                if i.get("state") == "open"
+                and i.get("surface") == parts[0])
+        return {"status": "ok", "value": n, "stale": False}
+    if scheme == "state":
+        key, rel, path = parts
+        fpath = os.path.join(_state_base(), key, rel)
+        if not os.path.isfile(fpath):
+            return {"status": "absent", "value": None,
+                    "stale": False}
+        doc = _read_json(fpath)
+        if doc is None:
+            return {"status": "unknown", "value": None,
+                    "stale": False}
+        stale = False
+        if isinstance(doc, dict):
+            ts = _parse_ts(doc.get("checkedAt") or doc.get("ts"))
+            if ts is not None and time.time() - ts \
+                    > WIDGET_STALE_AFTER_SEC:
+                stale = True
+        found, value = _json_path(doc, path)
+        return {"status": "ok" if found else "missing",
+                "value": value if found else None,
+                "stale": stale}
+    if scheme == "verb":
+        panel_id, bin_name, path = parts
+        doc, state = _verb_json(panel_id, bin_name)
+        if state != "ok":
+            return {"status": "absent" if state == "absent"
+                    else "unknown",
+                    "value": None, "stale": False}
+        found, value = _json_path(doc, path)
+        return {"status": "ok" if found else "missing",
+                "value": value if found else None,
+                "stale": False}
+    return {"status": "unknown", "value": None, "stale": False}
+
+
+def _state_face(value):
+    """The face string for a state value: a string reads as
+    itself; a list reads as its LAST entry (a state source
+    naming a stream — heals, verdicts — states where the
+    stream stands, not where it started); a dict reads as
+    its summary/state/verdict/status field. "" for an empty
+    list, None when the value carries no readable state."""
+    if isinstance(value, str):
+        return value if value else None
+    if isinstance(value, list):
+        if not value:
+            return ""
+        return _state_face(value[-1])
+    if isinstance(value, dict):
+        for field in ("summary", "state", "verdict", "status"):
+            if isinstance(value.get(field), str) \
+                    and value[field]:
+                return value[field]
+        name = value.get("id") or value.get("item") \
+            or value.get("label")
+        outcome = value.get("after") or value.get("result")
+        if name and outcome:
+            return "%s → %s" % (name, outcome)
+        if name:
+            return str(name)
+        if outcome:
+            return str(outcome)
+    return None
+
+
+def _series_points(parsed, ctx):
+    """Bucket a records: stream into points (W7): the
+    container's own record log filtered by the source's key
+    over its stated window, counted per bucket, oldest
+    first. Returns (points, total)."""
+    _scheme, (field, value, window) = parsed
+    amount = int(window[:-1])
+    span = amount * (3600 if window.endswith("h") else 86400)
+    buckets = max(1, min(amount, 48))
+    width = span / buckets
+    now = time.time()
+    points = [0] * buckets
+    total = 0
+    for rec in ctx.get("records") or []:
+        v = rec.get(field)
+        if value is None:
+            if v is None:
+                continue
+        elif str(v) != value:
+            continue
+        ts = _parse_ts(rec.get("ts"))
+        if ts is None:
+            continue
+        age = now - ts
+        if age < 0 or age >= span:
+            continue
+        points[buckets - 1 - int(age // width)] += 1
+        total += 1
+    return points, total
+
+
+def _leg_name(source):
+    """A tally leg's short name from its source: the panel's
+    last id segment for a verb leg, the state key for a
+    state leg, the field for a fleet leg."""
+    scheme, _, rest = source.partition(":")
+    if scheme == "verb":
+        return rest.split("/", 1)[0].split(".")[-1]
+    if scheme in ("state", "fleet", "instances"):
+        return rest.split("/", 1)[0].split(":", 1)[0]
+    return scheme
+
+
+def resolve_widget(entry, ctx):
+    """Resolve one declaration to its reading:
+    {id, type, gloss, source, grade, text} — plus "short"
+    for state readings, "points" for series, "legs" for
+    tally. grade is "ok", "stale", "absent", or "unknown";
+    a non-ok grade's text is the grade's state word or the
+    stated absence, never a number the source did not give
+    (W5)."""
+    reading = {"id": entry["id"], "type": entry["type"],
+               "gloss": entry["gloss"],
+               "source": entry["source"],
+               "grade": "unknown", "text": "unknown"}
+    wtype = entry["type"]
+    if wtype == "tally":
+        # A tally's source is a comma list of leg sources;
+        # each leg parses and resolves on its own.
+        legs = []
+        for leg_src in entry["source"].split(","):
+            leg_src = leg_src.strip()
+            leg_parsed, _reason = _parse_source(leg_src)
+            leg = {"name": _leg_name(leg_src),
+                   "source": leg_src}
+            if leg_parsed is None \
+                    or leg_parsed[0] == "records":
+                leg["state"] = "unknown"
+            else:
+                got = _source_value(leg_parsed, ctx)
+                if got["status"] == "ok":
+                    leg["state"] = "up" if got["value"] \
+                        else "down"
+                else:
+                    leg["state"] = got["status"]
+            legs.append(leg)
+        up = sum(1 for l in legs if l["state"] == "up")
+        answered = sum(1 for l in legs
+                       if l["state"] in ("up", "down"))
+        text = "%d/%d up" % (up, answered)
+        absent = [l["name"] for l in legs
+                  if l["state"] == "absent"]
+        if absent:
+            text += " · %s absent" % ", ".join(absent)
+        reading.update({"legs": legs, "text": text})
+        if any(l["state"] == "unknown" for l in legs):
+            reading["grade"] = "unknown"
+        elif absent:
+            reading["grade"] = "absent"
+        else:
+            reading["grade"] = "ok"
+        return reading
+    parsed, reason = _parse_source(entry["source"])
+    if parsed is None:
+        reading["problem"] = reason
+        return reading
+    if wtype == "series":
+        if parsed[0] != "records":
+            reading["problem"] = "a series widget reads a " \
+                                 "records: source"
+            return reading
+        points, total = _series_points(parsed, ctx)
+        reading.update({
+            "points": points, "text": str(total),
+            "grade": "ok" if ctx.get("recordsOk")
+            else "absent"})
+        return reading
+    if parsed[0] == "records":
+        reading["problem"] = "a records: source feeds a " \
+                             "series widget only"
+        return reading
+    got = _source_value(parsed, ctx)
+    if got["status"] == "absent":
+        reading.update({"grade": "absent",
+                        "text": "not recorded"})
+        return reading
+    if got["status"] == "unknown":
+        return reading
+    if wtype == "count":
+        if got["status"] == "missing":
+            return reading
+        value = got["value"]
+        if isinstance(value, bool):
+            return reading
+        if isinstance(value, (int, float)):
+            reading.update({"grade": "ok",
+                            "text": str(int(value))})
+        elif isinstance(value, (list, dict)):
+            reading.update({"grade": "ok",
+                            "text": str(len(value))})
+        return reading
+    # state
+    if got["status"] == "missing":
+        reading.update({"grade": "absent",
+                        "text": "none recorded"})
+        return reading
+    face = _state_face(got["value"])
+    if face is None:
+        return reading
+    if face == "":
+        reading.update({"grade": "absent",
+                        "text": "none recorded"})
+        return reading
+    reading.update({
+        "grade": "stale" if got["stale"] else "ok",
+        "text": face,
+        "short": face.split(" — ")[0] if " — " in face
+        else face})
+    return reading
+
+
+
+def resolve_widgets(entries, ctx):
+    """(readings, problems) for one declaration set: the
+    widget_report shape pass, then each surviving
+    declaration resolved against ctx (the probe's gathered
+    fleet rows, instance store, and record log)."""
+    decls, problems = widget_report(entries)
+    return [resolve_widget(d, ctx) for d in decls], problems
