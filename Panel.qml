@@ -99,6 +99,26 @@ import qs.Commons
 // row itself carries a height cap. A generic open also
 // lands on the Fleet seat since v0.3.2 (see open()).
 //
+// v0.4.1 removes the popup class and changes the method.
+// On the founder's box the v0.3.2 header was fixed, but the
+// switcher's ComboBox popup rendered as a giant empty
+// rectangle over the panel's top-left and the Fleet seat
+// still went unseen behind it (2026-12-03 ~00:37 PT). A
+// ComboBox popup is a separate surface whose geometry the
+// shell derives from layout state; nothing in this tree
+// controls that geometry, so the control had to go. The
+// switcher is now a toggle button in the header and an
+// in-layout list under the seat row, built from the Fleet
+// board's own row pattern (selectable label + act button);
+// the Settings capture-kind picker is five toggle buttons
+// for the same reason. NO ComboBox remains in this panel,
+// and no popup window exists anywhere in the switcher. The
+// seat buttons and the header verbs carry minimum-width
+// floors, the notice is height-capped, and the widget
+// strip is capped as a whole — the constraint treatment,
+// applied to every flexible or squeezable element the rig
+// showed at risk.
+//
 // OPEN-6 (the loading mechanism): the container instantiates
 // the displayed surface's declared content component with a
 // QML Loader, by absolute file path into the surface's own
@@ -122,10 +142,16 @@ import qs.Commons
 // conversation surface itself. Each ask receipts under the
 // displayed instance's session UUID.
 //
-// QML rendering is UNVERIFIED until the box (the fleet's
-// standing grade): this file is built to the fleet's own
-// idioms and delimiter-checked, and the OMEN is the acceptance
-// authority.
+// Rendering grade (the method changed in v0.4.1): this
+// file is RENDERED before it ships — the fleet's offscreen
+// rig (~/workspace/omarchy-plugin/qml-rig/) loads it under
+// a real Qt6 runtime against stub shell services and real
+// probe data, and the before/after PNGs are read as part of
+// the build record (BUILD.md names them). The rig verifies
+// in-window layout; it does not model the shell's layer
+// surfaces, its fonts, or its theme, so the OMEN remains
+// the acceptance authority for the real shell — but no QML
+// in this tree ships unrendered where the rig can see it.
 Item {
   id: root
 
@@ -306,6 +332,12 @@ Item {
     readonly property var readings: root.widgetReadings
   }
 
+  // The switcher list's open state (v0.4.1): the switcher
+  // is a toggle button in the header and this list in the
+  // layout — no popup anywhere in it (see the note at the
+  // top of this file).
+  property bool switcherOpen: false
+
   // The switcher model — the fleet, whole (v0.2.0; the
   // God's View board itself is the Fleet seat, v0.3.1).
   // Open instances first, then admissible surfaces with
@@ -324,6 +356,8 @@ Item {
     for (i = 0; i < probe.openInstances.length; i++)
       out.push({kind: "instance",
                 id: probe.openInstances[i].instanceId,
+                act: probe.openInstances[i].instanceId
+                       === probe.displayedId ? "" : "Display",
                 label: String(probe.openInstances[i].displayName
                               || probe.openInstances[i].surface)
                        + " · " + String(
@@ -336,6 +370,7 @@ Item {
             === probe.surfaces[s].surface) has = true
       if (!has)
         out.push({kind: "admit", surface: probe.surfaces[s].surface,
+                  act: "Admit",
                   label: "+ " + String(probe.surfaces[s].displayName
                                        || probe.surfaces[s].surface)})
     }
@@ -345,14 +380,17 @@ Item {
       if (row.state === "installed-unregistered")
         out.push({kind: "fleet-act", grey: true,
                   panelId: String(row.panelId),
+                  act: "Update",
                   label: nm + " — installed, cannot be hosted yet"})
       else if (row.state === "not-installed")
         out.push({kind: "fleet-act", grey: true,
                   panelId: String(row.panelId),
+                  act: "Install",
                   label: nm + " — not installed · select to install"})
       else if (row.state === "package-route")
         out.push({kind: "package", grey: true,
                   panelId: String(row.panelId),
+                  act: "",
                   label: nm + " — package route"})
     }
     return out
@@ -502,6 +540,7 @@ Item {
   function switcherPicked(index) {
     var t = switcherTargets[index]
     if (!t) return
+    root.switcherOpen = false
     if (t.kind === "admit") {
       admitProcess.command = [admitPath, "admit", "--surface",
                               t.surface, "--via", "switcher"]
@@ -1202,31 +1241,46 @@ Item {
             }
           }
 
-          ComboBox {
+          Button {
             id: switcher
+            // The hand-rolled switcher (v0.4.1): a toggle
+            // button over the in-layout list below the seat
+            // row (id: switcherList). It replaced a ComboBox
+            // whose popup is a separate surface with geometry
+            // the shell derives from layout state — on the
+            // founder's box that popup rendered as a giant
+            // empty rectangle over the panel, and the rig
+            // reproduced the class offscreen (a ComboBox
+            // popup ballooning off a hidden seat's degenerate
+            // geometry). No popup exists in this switcher
+            // now, so the class cannot recur here. The
+            // button's floor keeps it from being squeezed
+            // below readability by an over-subscribed header.
             Layout.preferredWidth: 340
-            model: root.switcherLabels
-            currentIndex: root.switcherIndex
-            onActivated: function (index) {
-              root.switcherPicked(index)
-            }
-            delegate: ItemDelegate {
-              width: switcher.width
-              contentItem: TextEdit {
-                text: modelData.label
-                readOnly: true
-                selectByMouse: true
-                color: modelData.grey
-                  ? Qt.darker(Color.foreground, 1.8)
-                  : Color.foreground
-                font.pixelSize: Style.font.body
-                verticalAlignment: TextEdit.AlignVCenter
-              }
-            }
+            Layout.minimumWidth: 200
+            text: (root.switcherIndex >= 0
+                   ? root.switcherLabels[root.switcherIndex]
+                   : "surfaces")
+              + (root.switcherOpen ? "  ▴" : "  ▾")
+            onClicked: root.switcherOpen = !root.switcherOpen
           }
 
           RowLayout {
             id: widgetStrip
+            // Capped as a whole since v0.4.1 (the rig's
+            // 1280-wide render of v0.3.2 showed the strip's
+            // uncapped total width pushing the header verbs
+            // off the window's edge): the strip clips at its
+            // cap rather than taking width from the identity
+            // line or the verbs — the same degrade-by-clip
+            // discipline the chips themselves got in v0.3.2.
+            // The cap is sized to the data chips (the
+            // readings); the file-form chips (W10) clip
+            // after them at narrow widths and nothing clips
+            // at the founder's panel width — the rebased
+            // render record in BUILD.md shows both.
+            Layout.maximumWidth: 560
+            clip: true
             spacing: Style.space(12)
             visible: root.stripWidgets.length > 0
               || root.stripWidgetFiles.length > 0
@@ -1346,6 +1400,7 @@ Item {
           }
 
           Button {
+              Layout.minimumWidth: implicitWidth
             text: "Capture"
             enabled: root.displayed !== null
               && (root.displayed.capabilities || [])
@@ -1353,6 +1408,7 @@ Item {
             onClicked: root.captureNow()
           }
           Button {
+              Layout.minimumWidth: implicitWidth
             text: "Detach"
             enabled: root.displayed !== null
               && (root.displayed.capabilities || [])
@@ -1360,6 +1416,7 @@ Item {
             onClicked: root.detachDisplayed()
           }
           Button {
+              Layout.minimumWidth: implicitWidth
             text: "Duplicate"
             enabled: root.displayed !== null
               && (root.displayed.capabilities || [])
@@ -1367,12 +1424,14 @@ Item {
             onClicked: root.duplicateDisplayed()
           }
           Button {
+              Layout.minimumWidth: implicitWidth
             text: "Close"
             enabled: root.displayed !== null
             onClicked: root.closeDisplayed()
           }
           Button {
             id: keysButton
+            Layout.minimumWidth: implicitWidth
             text: "Keys"
             onClicked: keysPopup.open()
           }
@@ -1384,32 +1443,45 @@ Item {
           spacing: Style.space(8)
 
           Button {
+              Layout.minimumWidth: implicitWidth
             text: "Content"
             highlighted: root.view === "content"
             onClicked: root.showSeat("content")
           }
           Button {
+              Layout.minimumWidth: implicitWidth
             text: "State"
             highlighted: root.view === "state"
             onClicked: root.showSeat("state")
           }
           Button {
+              Layout.minimumWidth: implicitWidth
             text: "Fleet"
             highlighted: root.view === "fleet"
             onClicked: root.showSeat("fleet")
           }
           Button {
+              Layout.minimumWidth: implicitWidth
             text: "Settings"
             highlighted: root.view === "settings"
             onClicked: root.showSeat("settings")
           }
           Button {
+              Layout.minimumWidth: implicitWidth
             text: "Docs"
             highlighted: root.view === "docs"
             onClicked: root.showSeat("docs")
           }
           TextEdit {
+            // The notice is the seat row's flexible element,
+            // and it is height-capped (v0.4.1): a long notice
+            // wraps to at most two lines and clips, so the
+            // seat row's height is bounded like the header's
+            // — the row can never again grow and push the
+            // seats' own content out of the window.
             Layout.fillWidth: true
+            Layout.maximumHeight: 40
+            clip: true
             text: root.notice
             visible: root.notice !== ""
             readOnly: true
@@ -1417,6 +1489,64 @@ Item {
             color: Color.accent
             font.pixelSize: Style.font.caption
             wrapMode: TextEdit.Wrap
+          }
+        }
+
+        // ---------- the switcher list (v0.4.1) ----------
+        // The switcher's targets, in the layout: one row
+        // per target in the Fleet board's own pattern — a
+        // selectable label and its act as a button. The
+        // region is height-capped and scrolls internally;
+        // it opens and closes with the header's toggle
+        // button and closes on any pick. There is no popup
+        // anywhere in this switcher: a popup is a separate
+        // surface whose geometry the shell derives from
+        // layout state, which is exactly what rendered as
+        // the giant empty rectangle on the founder's box.
+        Flickable {
+          id: switcherList
+          Layout.fillWidth: true
+          Layout.preferredHeight: Math.min(
+            switcherCol.implicitHeight, 264)
+          Layout.maximumHeight: 264
+          visible: root.switcherOpen
+            && root.switcherTargets.length > 0
+          contentWidth: width
+          contentHeight: switcherCol.implicitHeight
+          clip: true
+          ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+          }
+
+          ColumnLayout {
+            id: switcherCol
+            width: parent.width
+            spacing: Style.space(2)
+
+            Repeater {
+              model: root.switcherTargets
+              delegate: RowLayout {
+                Layout.fillWidth: true
+                spacing: Style.space(8)
+                TextEdit {
+                  Layout.fillWidth: true
+                  text: modelData.label
+                  readOnly: true
+                  selectByMouse: true
+                  color: modelData.grey
+                    ? Qt.darker(Color.foreground, 1.8)
+                    : Color.foreground
+                  font.pixelSize: Style.font.body
+                  wrapMode: TextEdit.Wrap
+                }
+                Button {
+                  Layout.minimumWidth: implicitWidth
+                  text: String(modelData.act || "")
+                  visible: !!modelData.act
+                  onClicked: root.switcherPicked(index)
+                }
+              }
+            }
           }
         }
 
@@ -1966,22 +2096,31 @@ Item {
                 color: Color.foreground
                 font.pixelSize: Style.font.caption
               }
-              ComboBox {
-                model: ["fullscreen", "region", "windows",
-                        "smart", "scroll"]
-                currentIndex: {
-                  var k = probe.settings
-                    ? String(probe.settings.captureKind
-                             || "fullscreen") : "fullscreen"
-                  var m = ["fullscreen", "region", "windows",
-                           "smart", "scroll"]
-                  var i = m.indexOf(k)
-                  return i >= 0 ? i : 0
-                }
-                onActivated: function (index) {
-                  root.saveSettingField("captureKind",
-                    ["fullscreen", "region", "windows", "smart",
-                     "scroll"][index])
+              RowLayout {
+                // The capture-kind picker (v0.4.1): five
+                // toggle buttons in the seat grammar —
+                // highlighted is the current kind — where a
+                // ComboBox stood. It was the panel's second
+                // ComboBox, and the rig's before-render caught
+                // its popup ballooning into a giant blank
+                // rectangle off this hidden seat's geometry:
+                // the same class as the switcher's, removed
+                // the same way. No ComboBox remains in this
+                // panel.
+                spacing: Style.space(4)
+                Repeater {
+                  model: ["fullscreen", "region", "windows",
+                          "smart", "scroll"]
+                  delegate: Button {
+                    Layout.minimumWidth: implicitWidth
+                    text: modelData
+                    highlighted: (probe.settings
+                      ? String(probe.settings.captureKind
+                               || "fullscreen")
+                      : "fullscreen") === modelData
+                    onClicked: root.saveSettingField(
+                      "captureKind", modelData)
+                  }
                 }
               }
             }

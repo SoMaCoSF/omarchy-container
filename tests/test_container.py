@@ -1284,6 +1284,77 @@ class ContainerCase(unittest.TestCase):
                                         seats)]
         self.assertNotIn("visible:", row_head)
 
+    def test_switcher_no_popup_class(self):
+        # v0.4.1: the popup class is removed, structurally.
+        # The ComboBox popup is a separate surface whose
+        # geometry the shell derives from layout state — on
+        # the founder's box it rendered as a giant empty
+        # rectangle over the panel (2026-12-03 ~00:37 PT),
+        # and the offscreen rig reproduced the class (the
+        # settings ComboBox's popup ballooning off a hidden
+        # seat). No ComboBox type may be declared anywhere
+        # in the panel; the switcher is a toggle button and
+        # an in-layout list.
+        with open(os.path.join(ROOT, "Panel.qml"),
+                  encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn("ComboBox {", src)
+        self.assertNotIn("ItemDelegate", src)
+        # The toggle: a Button carrying the switcher id, its
+        # label read from the same model the ComboBox used,
+        # its click flipping the open state.
+        sw = src.index("id: switcher\n")
+        self.assertIn("Button {", src[max(0, sw - 200):sw])
+        self.assertIn("property bool switcherOpen", src)
+        self.assertIn("root.switcherOpen = !root.switcherOpen",
+                      src)
+        self.assertIn("root.switcherLabels[root.switcherIndex]",
+                      src)
+        # The list: in the layout (after the seat row, before
+        # the content view), visible only while open, rows
+        # over the same targets model, picks through the
+        # same dispatch the ComboBox used.
+        lst = src.index("id: switcherList\n")
+        self.assertLess(src.index("id: seatRow\n"), lst)
+        self.assertLess(lst, src.index("---------- content view"))
+        region = src[lst:src.index("---------- content view")]
+        self.assertIn("visible: root.switcherOpen", region)
+        self.assertIn("model: root.switcherTargets", region)
+        self.assertIn("root.switcherPicked(index)", region)
+        self.assertIn("Layout.maximumHeight", region)
+        # A pick closes the list.
+        picked = src[src.index("function switcherPicked"):
+                     src.index("function duplicateDisplayed")]
+        self.assertIn("root.switcherOpen = false", picked)
+
+    def test_seat_row_and_strip_constraints(self):
+        # v0.4.1: the constraint treatment, completed. The
+        # seat buttons carry minimum-width floors (they can
+        # never be squeezed to the clipped "Co…" the founder
+        # saw under the popup), the notice is height-capped,
+        # and the widget strip is capped as a whole (the
+        # rig's 1280-wide render of v0.3.2 showed its
+        # uncapped total pushing the header verbs off the
+        # window's edge).
+        with open(os.path.join(ROOT, "Panel.qml"),
+                  encoding="utf-8") as fh:
+            src = fh.read()
+        seats = src[src.index("id: seatRow\n"):
+                    src.index("id: switcherList\n")]
+        self.assertGreaterEqual(
+            seats.count("Layout.minimumWidth: implicitWidth"),
+            5)
+        self.assertIn("Layout.maximumHeight", seats)
+        strip = src[src.index("id: widgetStrip"):
+                    src.index("id: identityLine")]
+        self.assertIn("Layout.maximumWidth", strip)
+        # The header verbs carry the same floors.
+        header = src[src.index("id: headerRow"):
+                     src.index("id: seatRow\n")]
+        self.assertGreaterEqual(
+            header.count("Layout.minimumWidth: implicitWidth"),
+            5)
+
     def test_open_lands_on_fleet_seat(self):
         # A generic open lands on the Fleet seat (v0.3.2):
         # no invocation carries a target instance (the bar
