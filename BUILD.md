@@ -1,0 +1,439 @@
+<!-- Ghost Catalog: SOM-DOC-11056-v1.0.0 | somacomarchy.container | SoMaCoSF -->
+
+# Container v1 — build record (SOM-DOC-11056)
+
+Founder order 2026-12-02 ~23:08 PT: "lets get the containers
+complete now first" — the fleet's top priority. Spec:
+CONTAINER-SPEC.md (SOM-DOC-11054, clauses CT1–CT45). Build
+order per spec §9: the smallest container that proves the
+pattern — header + switcher, conversation and preflight
+migrated, the conversation box docked — with OPEN-6 solved
+first. Three founder additions landed during the build and
+are folded in: the session-recording consequence (~22:09
+PT), the capability model pulled from the imbue-panel crate
+(~22:15 PT), and the keyboard shortcuts popup (~22:18 PT).
+
+```mermaid
+flowchart LR
+  subgraph container["somacomarchy.container (this build)"]
+    HDR["header: hex · switcher · panel id · session UUID · verbs"]
+    LOAD["QML Loader (OPEN-6)"]
+    DOOR["artifact door CT29-32"]
+    BOX["conversation box CT25"]
+    STATE["State view + session read"]
+  end
+  REG["chat-surface.json registrations<br/>(installed plugins dir)"]
+  ADM["bin/container-admit<br/>request → check → mint session UUID"]
+  LOG[("records.jsonl — every receipt<br/>carries sessionUuid")]
+  MEM["imbuuid-mem (mirror, when installed)"]
+  CONV["conversation Content.qml"]
+  PRE["preflight Content.qml"]
+  ASK["bin/conversation-ask<br/>(the source channel)"]
+  REG --> ADM --> LOAD
+  LOAD --> CONV
+  LOAD --> PRE
+  HDR --> ADM
+  BOX --> ASK
+  ADM --> LOG
+  HDR --> LOG
+  DOOR --> LOG
+  BOX --> LOG
+  LOG --> STATE
+  LOG -. mirror .-> MEM
+```
+
+## OPEN-6 — the loading mechanism, AS BUILT
+
+**The question.** The spec's §3/CT15 has surfaces declare a
+content component; §10 OPEN-6 left the loading mechanism
+unspecified — how does one plugin's window instantiate
+another plugin's QML content, inside the shell's actual
+mechanics?
+
+**The evidence** (from the fleet's trees and the shell's
+documented plugin mechanics):
+
+1. The shell is Quickshell. The host loads each plugin's
+   panel entry point as a QML file from the plugin's own
+   directory (shell.qml's panel Loader — recorded in the
+   Tessera panel's header from the shell source) and injects
+   a `shell` facade property. Panels are plain Items that own
+   their own FloatingWindow.
+2. QML file semantics: a component loaded from a file
+   resolves its relative imports and sibling types against
+   its own directory. The whole fleet relies on this — every
+   panel derives its bin paths from `Qt.resolvedUrl(".")`
+   and instantiates sibling components (Probe.qml) by name.
+3. Nothing in the shell's posture sandboxes file access:
+   panels exec arbitrary binaries (`Process`,
+   `Quickshell.execDetached`) and read/write their own state
+   dirs. A `Loader` with an absolute `file://` source is
+   inside the environment's existing trust shape.
+4. The one hard constraint: a surface's `Panel.qml` owns a
+   FloatingWindow and expects host injection — it cannot be
+   content. The mechanism therefore requires the dedicated
+   content component CT15 already names.
+
+**The mechanism.** A surface declares
+`container.content` (a path inside its own plugin tree) in
+its registration. The container sets its Loader's source to
+`file://<installed plugin dir>/<content>` and, on load,
+hands the item a `containerContext` object:
+`{surface, panelId, instanceId, sessionUuid, pluginRoot,
+capabilities}`. The component — a windowless Item — resolves
+its sibling types and its own `Qt.resolvedUrl` paths against
+its own directory, so it drives its own bins exactly as its
+standalone panel does. Discovery validates the declaration
+before any admission: the file must exist, the path must
+stay inside the plugin tree, capabilities must come from
+the closed set.
+
+**Grade: TRUE CONTENT HOSTING** — the surface's own
+component file is instantiated inside the container window;
+this is not window docking. Built at the verb and QML level
+and exercised at the data level (discovery over the real
+fleet trees admits exactly the two migrated surfaces, with
+resolved content paths). **QML rendering is UNVERIFIED** —
+no shell runs on this VM; the OMEN is the acceptance
+authority, as with every panel in the fleet. Residual risks,
+named: (a) if the host's QML engine restricts cross-plugin
+file loading (no evidence of any such policy in the fleet's
+records; the fleet's own Process/exec posture argues
+against a sandbox), the Loader reports Error and the
+container states it in the content area with the component
+path — the failure is a line, never a blank; (b) a content
+component that reaches for the host-injected `shell` facade
+gets null — the context contract forbids it; content uses
+its own bins only.
+
+**Fallback (not built):** if the device refuses the Loader
+route, the spec's allowed fallback is window docking —
+surfaces summoned by their standardized doors (CT21) and
+docked by window rules. The container's Detach verb already
+exercises the door half of that shape.
+
+## What was built
+
+`somacomarchy.container` v0.1.0, tree
+`~/workspace/omarchy-plugin/container-panel/`, repo
+SoMaCoSF/omarchy-container.
+
+- **Admission** (`bin/container-admit`, CT13–CT14): request
+  → registration check → ceiling check (a request outside
+  the surface's declared set is refused BY NAME and
+  receipted, never clamped — the crate's attenuation rule,
+  see the reconciliation) → session UUID minted GYST-shaped
+  under the CLI's discipline (SOM-DOC-11051: fnv1a12 fold of
+  `lane:container`, type 0x400, prov 0x2, sha256-low42 tail
+  over a canon with a per-mint nonce; PROVISIONAL, the K1
+  gate on its face, OPEN-3) → instance persisted in
+  `instances.json`. Duplicate is a second admission with
+  `duplicateOf` lineage (CT12). Close marks the instance
+  closed; the display falls to the most recent open
+  instance. The container reopens as it was left (CT6):
+  instances and the displayed one persist across restarts.
+- **Discovery** (`bin/container-probe`): scans the installed
+  plugins dir for registrations; admissible surfaces carry
+  resolved content paths; every other plugin is listed with
+  its reason (no registration / no container section /
+  missing component / unknown capability) — stated, never
+  an error (CT3). A plugin without a container section is
+  absent from the switcher by design.
+- **The header** (Panel.qml): hex mark (gold only while an
+  instance is displayed — live/selected), the switcher
+  (open instances, then "+ name" admit entries), the
+  displayed instance's panel id + full session UUID
+  (selectable), and the verbs Capture / Detach / Duplicate /
+  Close, each enabled only when the displayed instance's
+  granted capabilities include it. Capture delegates to the
+  conversation surface's Omasnap route via
+  `bin/container-capture` (grim fullscreen fallback; a
+  named refusal when neither exists) and records under the
+  displayed instance (CT8). Detach summons the surface's
+  own panel by its door and receipts it; the instance stays
+  admitted (CT9's v1 shape — see OPEN items). All rendered
+  text is read-only TextEdit + selectByMouse (CT7) — no
+  plain Text carries content anywhere in the chrome.
+- **The conversation box** (CT25): docked under the
+  content, bound to the displayed instance (its line names
+  the panel id and session). It sends through the
+  conversation surface's own ask path only
+  (`bin/conversation-ask` in that surface's tree, found via
+  the probe), addressing the displayed surface through the
+  decision seam's explicit-address rule (`<surface>: <text>`)
+  when the displayed surface is not conversation itself.
+  Replies stream (SplitParser, the fleet idiom). Each ask
+  receipts under the displayed session UUID.
+- **The artifact door** (CT29–CT32, `bin/container-artifacts`):
+  a surface exposes exactly what its registration declares
+  (label, location, pattern, stateKey); the container lists,
+  opens (text only, capped; binary refused by name) and
+  exports (to the exportDir setting) — and invents no
+  access. Re-running or mutating stays the surface's own
+  verb in its own content (CT31).
+- **The State view**: the container's own truth in ST form —
+  identity + the update contract (Check/Update against this
+  repo, clone-authoritative per SOM-DOC-11016 as amended),
+  the instance list with full session UUIDs, the
+  not-admitted list with reasons, admission refusals, the
+  recent record log, the session lookup (below), settings
+  as panel controls (capture kind, capture folder, export
+  folder — persisted by `bin/container-state`), and the
+  Docs seat (README + this record).
+- **Self-registration**: the container ships no
+  chat-surface.json — it is the host, not a surface, and its
+  discovery skips its own tree by name.
+
+## The session-recording consequence (founder, ~22:09 PT)
+
+"Because of this — we have the ability to record panel
+activity sessions." Folded in as a named capability:
+
+- Every record the container writes — admissions, refusals,
+  switches, captures, detaches, update invocations, asks,
+  artifact opens and exports, closes — carries its session
+  UUID as a top-level pullable field (`sessionUuid`) in the
+  container's append-only log (`records.jsonl`), and the
+  same value rides the imbuuid-mem mirror's body
+  (`body.sessionUuid`) when the mem plugin is installed.
+  Acts that change instance state write through
+  container-admit / container-state only, so the instance
+  store and the log cannot disagree.
+- `bin/container-state session <session-uuid>` prints the
+  session's ordered timeline (by seq) derived from the
+  records alone. It is also seated in the State view.
+- **Boundary, stated plainly:** the timeline covers
+  receipted acts through verbs. It is not a screen
+  recording, and it captures nothing no verb touched — a
+  surface's internal acts receipt only when the surface
+  calls the container's receipt path or its act crosses a
+  container verb.
+
+## The shortcuts popup (founder, ~22:18 PT)
+
+The header carries a **Keys** button (and Ctrl+/) opening
+the shortcuts popup at all times. Two scopes, rendered from
+data: the **global** map (the container's own declaration,
+`keys.json` in this tree: switch next/prev, admit, capture,
+detach, duplicate, close instance, shortcuts, focus box,
+close) and the **displayed instance's panel map** (its
+registration's `container.keys`: entries of key / action /
+gloss). Switching instances swaps the popup's panel section.
+A panel with no declaration gets the global map alone, with
+the line "This panel declares no keys of its own" printed
+in the popup — never an error. The popup's text is
+selectable (CT7). The window implements the global chords
+while it holds focus (window-scoped `Shortcut`s mirroring
+keys.json); a Hyprland-level bind remains the operator's
+(CT23).
+
+**Format reconciliation.** The spec addendum from the
+keybindings worker had NOT landed in CONTAINER-SPEC.md when
+the popup was built, so the popup and loader were built
+against the shape in the founder's instruction
+(`container.keys`: key / action / gloss). If the addendum's
+format differs when it lands, the loader reads only these
+three fields per entry and the global file only its `keys`
+list — the reconciliation is a field mapping in
+containerlib + keys.json, not a redesign. Named here so the
+reconciliation is owed, not forgotten.
+
+## Migrations (by addition only; standalone panels unchanged)
+
+- **Conversation → 0.4.2** (SOM-DOC-11056 section in its
+  BUILD.md): `container` section in chat-surface.json
+  (content `Content.qml`; capabilities capture, detach,
+  duplicate, artifacts, chat; artifacts verdicts.jsonl +
+  captures; keys: Enter = ask) + new `Content.qml` (context
+  boxes from its own Probe/verbs; the chat is the docked
+  box, not a re-implementation). Suite 85/85 on migrated
+  bytes and again from a fresh clone. Landed:
+  SoMaCoSF/omarchy-conversation @ 9262d26, cleanup
+  5e61cbb (head).
+- **Preflight → 0.2.3**: new chat-surface.json registering
+  it as a chat surface with adapter `bin/preflight-context`
+  (new; emits one `panel-state` block — last run verdict +
+  tallies — in the conversation-context shape) + container
+  section (capabilities detach, duplicate, artifacts;
+  artifacts runs/last-run/verdicts; keys Ctrl+R run —
+  implemented by the contained component — and Esc close)
+  + new `Content.qml` (standing, floated remedies, Run
+  through bin/preflight-run). Suite 30/30. Landed:
+  SoMaCoSF/omarchy-preflight @ 54e8bd5.
+
+## Tests
+
+- Container suite: **16/16** (`tests/test_container.py`) —
+  discovery (admissible set exact; plain/overreach/broken
+  stated by reason), admission (GYST-shaped session UUIDs,
+  distinct across admissions, persistence), refusals
+  (unknown surface by name; uncontained surface; ceiling
+  over-request refused-not-clamped with no instance
+  created), duplicate as second admission, close fallback,
+  **the session timeline (mixed receipts under one session
+  return in seq order as [admit, capture, ask, close];
+  the other session's detach does not appear; every record
+  carries the pullable sessionUuid; the mem mirror saw the
+  same UUID)**, unknown-session read (empty, not an error),
+  settings roundtrip + unknown key refused, the artifact
+  door (list/read/export), the update check degrading to a
+  typed state, manifest/entry points, QML delimiter balance
+  on all four QML files.
+- Migrations keep their full prior suites green:
+  conversation 85/85 (21+44+20), preflight 30/30.
+- Integration: container-probe over the real fleet trees
+  admits exactly conversation + preflight with resolved
+  content paths, capabilities and keys.
+- Suite from a fresh clone of the shipped repo: recorded in
+  the landing section below.
+
+## The crate reconciliation (founder, ~22:15 PT)
+
+The container's capability model was pulled from the
+**imbue-panel crate** (`~/workspace/imbue/crates/imbue-panel`,
+SOM-DOC-10420's subject) — the normative source for what a
+panel host provides — and reconciled against the spec's set.
+The spec remained the build brief; nothing was silently
+widened or narrowed. The crate's actual table:
+
+**Sealed host capabilities** (`services.rs`, `pub mod cap`;
+manifest names resolve via `cap::bit`, an unknown name is a
+manifest parse error — `ManifestError::UnknownCapability`):
+
+| bit | name | crate callable |
+|---|---|---|
+| 1<<0 | `log` | `ModuleServices::log_event` |
+| 1<<1 | `repaint` | `ModuleServices::request_repaint` |
+| 1<<2 | `receipt_append` | `ModuleServices::receipt_append` |
+| 1<<3 | `mailbox_read` | `ModuleServices::mailbox_read` |
+| 1<<4 | `mailbox_append` | `ModuleServices::mailbox_append` |
+| 1<<5 | `theme` | `ThemeFfi`, handed at `init` |
+
+**Module→host requests** (`requests.rs`, `HostRequest`, stable
+u32 kinds): 1 `open_panel`, 2 `close_self`, 3 `focus_panel`,
+4 `spawn_load`, 5 `close_load`, 6 `append_receipt`,
+7 `mailbox_append`, 8 `request_repaint`, 9 `custom`. Unknown
+kinds decode to `Custom{"unknown:<n>"}` — logged, never
+silently dropped.
+
+**The rest of the model:** the manifest (`manifest.rs`:
+panel_uuid, name, version, epoch, forked_from
+{parent_uuid, parent_hash}, the ABI triple pin fields,
+license, provenance, min_host_build, capabilities, chords,
+revocation_epoch); admission (`admission.rs`: an 8-step
+pipeline — signature presence + Ed25519 verify, manifest
+parse + identity binding, triple-pin handshake, attenuation
+proof, fork lineage, epoch floor, revocation, PDP — every
+refusal a `Blocked` receipt naming the gate); receipts
+(`receipts.rs`: Dispatch / Completion / Blocked, hash-chained,
+`verify_chain`); the loader (`loader.rs`: discovery, kill
+switches — a global env switch and a per-panel `.disabled`
+file — and an *announced* static fallback; modules are never
+unloaded in v1; UPDATE = download + restart); the vtable
+(`vtable.rs`: init / frame / on_command / save_state /
+restore_state / run_self_tests / shutdown — state is an
+opaque blob the host stores at
+`~/.imbue/panels/<panel_uuid>/state.json`; "the module never
+receives file paths"). The pilot (imbue-panel-whatsnew)
+requests LOG | REPAINT | THEME.
+
+**Reconciliation — each container capability against the
+crate:**
+
+| Container capability (CT13 set) | Crate source | Container expression | Divergence |
+|---|---|---|---|
+| `capture` | none; nearest shape is `HostRequest::Custom` (kind 9) | bin/container-capture via the Omasnap route, recorded under the displayed session | **Container-only (gap G-1).** The egui host offers no capture service; the shell environment has one (Omasnap). Reason: shell capability with no crate counterpart. |
+| `detach` | `HostRequest::OpenPanel` (kind 1) | the surface's own panel summoned by its door; instance stays admitted | Target differs: the crate opens *another* panel by name; detach re-opens *the displayed instance itself* as a standalone panel. Reason: QML panels are host-loaded windows — the container cannot reparent one; the door summon is the shell's only equivalent. |
+| `duplicate` | `HostRequest::SpawnLoad` (kind 4); lineage: manifest `forked_from` | a second admission, new session UUID, `duplicateOf` named | Object differs: the crate spawns a *load* (an imbue-loads citizen), the container duplicates a *panel instance*. Lineage is by id reference only — no parent hash (the crate binds parent_uuid + parent_hash). Reason: the shell has no load citizen; admission is the container's instancing act. Closing the hash gap rides the record log's own chaining — not built (gap G-2). |
+| `artifacts` | none as a capability; nearest mechanisms are `save_state`/`restore_state` (opaque blobs) and `mailbox_read` | the artifact door: declared files listed / opened / exported by path | **The sharpest divergence in this build, named at full size:** the crate's rule is "the module never receives file paths"; the container's door is path-based. Reason: shell constraint, not intent — QML panels already live on files (their bins read and write their state dirs; there is no opaque-blob state service in the shell for the container to broker). The door is bounded by the surface's own declaration, but it is not the crate's seal. Founder ruling invited (gap G-3). |
+| `chat` | `mailbox_read` / `mailbox_append` (bits 3/4), `HostRequest::MailboxAppend` (kind 7) | the docked box over the conversation surface's ask path (the source channel) | Shape differs: the crate's channel is record append/read on the identity mailbox; the container's talk path is a request/response ask against the local serve. The rhyme is real — the panel talks through a host-owned channel, never its own connection — and chat receipts do land in the mem store, but the ask itself has no crate equivalent. Reason: the fleet's channel is the Tessera serve. |
+| (the receipt discipline — not a CT13 capability, but the container's spine) | `receipt_append` (bit 2), `HostRequest::AppendReceipt` (kind 6), `receipts.rs` | every container/instance act receipts through the container's verbs into records.jsonl + the mem mirror; surfaces never keep a private ledger for container acts | **Full match in shape** — the crate's strongest rhyme with this build. One divergence: the crate's ledger is hash-chained with `verify_chain`; the container's log is seq-ordered and append-only but NOT hash-chained in v1 (gap G-2, shared with duplicate). |
+| (admission itself) | `admission.rs` 8 steps; attenuation: `requested & !profile != 0` → "over-request refused (not clamped)" | registration check + declared-set ceiling, over-request refused and receipted | The attenuation rule matches exactly, including never-clamp. The other steps diverge: no signature verification (shell plugins are unsigned trees; trust = the repo + the update contract's byte grading), no epoch floor or revocation (version standing rides SOM-DOC-11016), no PDP (the human at the switcher is v1's policy point). Gaps G-4/G-5. |
+
+**Crate capabilities the spec did not carry** (named gaps
+for the founder's ruling — not silently dropped):
+
+- **G-6 `log` (bit 0):** the crate seals a log call; the
+  container offers none — QML panels log through the shell.
+  No container expression in v1.
+- **G-7 `repaint` (bit 1) / `request_repaint` (kind 8):**
+  no container expression; QML's declarative binding makes
+  an explicit repaint verb meaningless. The probe refresh
+  cycle is the nearest analog.
+- **G-8 `theme` (bit 5):** the crate seals theme behind a
+  capability and hands a snapshot at init; the shell gives
+  every QML panel ambient access to the theme singletons
+  (qs.Commons Color/Style). Divergence by environment: the
+  container cannot seal what the shell hands out ambiently.
+- **G-9 `close_load` (kind 5):** pairs with spawn_load; no
+  container expression (Close closes instances, not loads).
+- **G-10 kill switches + static fallback (`loader.rs`):**
+  the crate can force a panel static (global switch,
+  per-panel `.disabled`) with the fallback *announced*. The
+  container has no kill switch; a content component that
+  fails to load is stated in the content area with its path
+  — an announced failure, but a weaker one. A
+  `<surface>.disabled` convention for the switcher is a
+  small future addition if the founder wants it.
+- **G-11 `run_self_tests` (vtable):** crate modules carry
+  host-runnable self-tests. No container verb runs a
+  surface's suite in v1 — preflight IS the fleet's
+  self-test surface and is not wired to the container as
+  one. Named, not built.
+- **G-12 manifest fields:** the crate's manifest carries
+  epoch, forked_from, provenance, min_host_build, chords
+  and revocation_epoch; the fleet's plugin manifests carry
+  none of these, and chat-surface.json declares no chords
+  field (the shortcuts popup's `keys` are the container's
+  own addition, § above). Version standing rides the
+  update contract instead.
+
+**Spec-side, no crate source** (the other direction):
+session UUID issuance (the crate's identity is a static
+per-panel `panel_uuid` in its manifest; the container mints
+per-instance session identity on top — the founder's session
+law of 2026-12-02, which postdates the crate); CT7 text
+selectability (a renderer law; no crate counterpart);
+station binding (CT9/SOM-DOC-10956 — a shell-only concept);
+the update button (CT44 — and here the crate actually
+rhymes: its loader's rule is "UPDATE = download + restart",
+the same posture as SOM-DOC-11016's apply + shell restart).
+
+## What v1 does NOT do — OPEN items carried
+
+- **Mission Control (CT33–CT36): NOT built.** It is a
+  read-only view surface in the spec; it did not fall out
+  of this build and was not gold-plated into it. The
+  container's State view carries the fleet truth v1 needs
+  (instances, refusals, records); the Mission Control
+  surface — manager verbs + the domains registry as its
+  DB, deploy verbiage as its status language — is the
+  named next surface, admitted like any other when built.
+- **OPEN-1** (the general panel-kind summon verb): Detach
+  uses the per-panel door (`omarchy-shell <panelId> open`,
+  the conversation precedent). The general verb remains
+  TO-VERIFY per SOM-DOC-11008 §9.
+- **OPEN-2** (detach of a non-displayed instance): Detach
+  acts on the displayed instance only in v1; the Station
+  push is active-window only, as the spec records.
+- **OPEN-3** (session-UUID mint authority): all session
+  UUIDs are PROVISIONAL under the K1 gate, stated on the
+  face of the mint in containerlib.
+- **OPEN-4** (text/artifact rules inside web content): the
+  RYD dashboard's web content is out of v1, as specced.
+- **OPEN-5** (Mission Control actions): moot until the
+  surface exists; reads-only posture carries.
+- **OPEN-6**: SOLVED as built (above) — true content
+  hosting by Loader, device verification owed.
+- The shortcuts addendum reconciliation (above) is owed
+  when the keybindings worker's format lands.
+- Gaps G-1…G-12 (above) are the founder's rulings to make;
+  none was silently widened or narrowed in this build.
+- QML rendering of every QML file in this build (container
+  + both Content.qml components) is UNVERIFIED until the
+  box.
+
+## Landing
+
+Recorded in the commit following this one, and in the fleet
+index (SoMaCoSF/somacomarchy-plugins) in the same act.

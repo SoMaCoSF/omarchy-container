@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+# Ghost Catalog: SOM-DOC-11056 | somacomarchy.container | SoMaCoSF
+"""Append ONE receipt for a container or instance act that
+does not change instance state (switches go through
+container-state display; admissions and closes through
+container-admit — this verb refuses those acts by name so the
+instance store and the log can never disagree).
+
+  container-receipt --session <session uuid> --act <act>
+      --summary "..." [--surface <id>] [--body '<json>']
+
+Acts: switch-note, capture, detach, update-invoke, ask,
+export, summon, open-artifact. Every receipt carries the
+session UUID as its pullable field (founder consequence,
+2026-12-02 ~22:09 PT). Prints the record as one JSON object.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import containerlib as lib
+
+ACTS = ("switch-note", "capture", "detach", "update-invoke",
+        "ask", "export", "summon", "open-artifact")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="container-receipt")
+    parser.add_argument("--session", required=True)
+    parser.add_argument("--act", required=True)
+    parser.add_argument("--summary", required=True)
+    parser.add_argument("--surface", default=None)
+    parser.add_argument("--body", default="{}")
+    args = parser.parse_args(argv[1:])
+    if args.act not in ACTS:
+        print(json.dumps({"error": "act %r is not a receipt act "
+                                   "(state-changing acts go "
+                                   "through container-admit / "
+                                   "container-state)" % args.act}))
+        return 1
+    try:
+        body = json.loads(args.body)
+    except ValueError as exc:
+        print(json.dumps({"error": "--body is not valid JSON: "
+                                   "%s" % exc}))
+        return 1
+    record = lib.append_record(args.act, args.summary,
+                               session_uuid=args.session,
+                               surface=args.surface, body=body)
+    print(json.dumps(record))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

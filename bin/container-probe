@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+# Ghost Catalog: SOM-DOC-11056 | somacomarchy.container | SoMaCoSF
+"""The container's probe: one JSON object carrying everything
+the panel renders — the container's own identity and update
+standing (read back from the check verb's persisted result),
+the admissible surfaces with their resolved content paths,
+the installed-but-not-admitted plugins with their reasons,
+the open instances and which is displayed, the settings, the
+record log's recent acts and refusals, and — when the
+conversation surface is installed — its probe's server and
+thread, merged in for the docked conversation box (the box
+reuses the conversation surface's own state, never a second
+copy). The QML never invents state: a field this probe could
+not read stays null and the surface says so.
+
+Usage: container-probe
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import containerlib as lib
+import updatelib
+
+
+def conversation_probe():
+    """The conversation surface's probe, run from its own
+    tree when installed. Returns its parsed object or None."""
+    root_dir = lib.plugins_dir()
+    path = os.path.join(root_dir, "somacomarchy.conversation",
+                        "bin", "conversation-probe")
+    if not os.path.isfile(path):
+        return None
+    try:
+        proc = subprocess.run([path], capture_output=True,
+                              text=True, timeout=30)
+        return json.loads(proc.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def main(argv):
+    admitted, others = lib.discover()
+    data = lib.load_instances()
+    records = lib.read_records()
+    update_check = updatelib.read_json_file(
+        os.path.join(lib.state_dir(), "update-check.json"))
+    surfaces = []
+    for reg in admitted:
+        section = reg["container"]
+        surfaces.append({
+            "surface": reg["surface"],
+            "displayName": reg.get("displayName"),
+            "panelId": reg["_panelId"],
+            "root": reg["_root"],
+            "contentPath": reg["_contentPath"],
+            "capabilities": section.get("capabilities") or [],
+            "artifacts": section.get("artifacts") or [],
+            "keys": section.get("keys") or [],
+            "threadKey": reg.get("threadKey"),
+        })
+    refusals = [r for r in records
+                if r.get("act") == "admission-refused"][-5:]
+    conv = conversation_probe()
+    out = {
+        "plugin": {"id": lib.PLUGIN_ID,
+                   "version": updatelib.manifest_of(
+                       lib.plugin_dir()).get("version"),
+                   "repo": lib.REPO_URL},
+        "updateCheck": update_check,
+        "surfaces": surfaces,
+        "notAdmitted": others,
+        "instances": data["instances"],
+        "displayed": data["displayed"],
+        "settings": lib.load_settings(),
+        "records": {"count": len(records),
+                    "recent": records[-10:],
+                    "refusals": refusals},
+        "mem": {"present": lib.mem_add_path() is not None},
+        "conversation": ({"server": conv.get("server"),
+                          "thread": conv.get("thread") or [],
+                          "settings": conv.get("settings"),
+                          "root": os.path.join(
+                              lib.plugins_dir(),
+                              "somacomarchy.conversation")}
+                         if conv else None),
+        "keys": {"global": lib.global_keys(),
+                 "note": "the global map is the container's own "
+                         "declaration (keys.json in this tree); "
+                         "each surface's panel map rides its "
+                         "registration's container.keys"},
+    }
+    print(json.dumps(out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

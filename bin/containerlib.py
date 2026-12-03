@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+# Ghost Catalog: SOM-DOC-11056 | somacomarchy.container | SoMaCoSF
+"""Shared machinery for the panel container (SOM-DOC-11054,
+SOM-DOC-11056): surface discovery and admissibility, the
+admission act (session UUID issuance), the instance store, the
+container's own append-only record log, settings, the artifact
+door's file access, and the session timeline read.
+
+Imported by every bin/container-* verb; the verbs stay thin.
+Stdlib only, like every verb in the fleet.
+
+Discovery: registrations are chat-surface.json files read from
+every installed plugin dir (the surfacelib scan roots, same
+order). A registration is CONTAINER-ADMISSIBLE when it carries
+a `container` section naming a content component that exists
+in its plugin tree and declaring capabilities from the closed
+set below. A plugin without the section is listed as installed
+but not admitted — stated, never an error (CT3).
+
+Admission (CT13-CT14): a request names a subset of the
+surface's declared capabilities; an over-request is refused
+and receipted, never clamped — the imbue-panel crate's
+attenuation rule (admission.rs step 5) in shell form. The
+session UUID is minted GYST-shaped under the same discipline
+as the somacomarchy CLI's invocation ids (SOM-DOC-11051):
+canonical fnv1a12 fold of the lane label, type 0x400, prov
+0x2, sha256-low42 tail over a canon carrying a per-mint nonce.
+PROVISIONAL: local ids under the K1 gate (OPEN-3); they key
+the container's own records and claim no registry authority.
+
+Records: the container's own append-only log
+(<state dir>/records.jsonl) is the session record's canonical
+home. EVERY record the container writes — admissions,
+refusals, switches, captures, detaches, duplicates, update
+invocations, asks, exports, closes — carries its session UUID
+as a top-level pullable field (`sessionUuid`) whenever the act
+belongs to a session (founder consequence, 2026-12-02 ~22:09
+PT: panel activity sessions are recordable because the UUID
+rides every receipt). Each record is also mirrored into
+imbuuid-mem through its mem-add verb when the mem plugin is
+installed (kind "panel", body.surface "container",
+body.sessionUuid the same value); the mirror's absence is
+stated on the record, never silent.
+
+The session read (`container-state session <uuid>`) derives a
+session's timeline from these records alone: a read, never a
+re-execution (the provops replay distinction, SOM-DOC-11033).
+"""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+from datetime import datetime
+
+PLUGIN_ID = "somacomarchy.container"
+SURFACE = "container"
+REPO_URL = "https://github.com/SoMaCoSF/omarchy-container"
+
+# The closed capability set (CT13). A registration declaring a
+# name outside this set is inadmissible, by name — the crate's
+# ManifestError::UnknownCapability in shell form.
+CLOSED_CAPS = ("capture", "detach", "duplicate", "artifacts",
+               "chat")
+
+# Acts the free-standing receipt verb may write (its own list
+# lives in bin/container-receipt). Acts that change instance
+# state (admit, close, duplicate) go through
+# bin/container-admit, and the display switch through
+# bin/container-state, so the instance store and the log can
+# never disagree.
+
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+# ----------------------------------------------------------------
+# Paths.
+
+def state_home():
+    return os.environ.get("XDG_STATE_HOME") or os.path.join(
+        os.path.expanduser("~"), ".local", "state")
+
+
+def state_dir():
+    return os.environ.get("CONTAINER_STATE_DIR") or os.path.join(
+        state_home(), "omarchy", "container")
+
+
+def plugin_dir():
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def plugins_dir():
+    env = os.environ.get("CONTAINER_PLUGINS_DIR")
+    if env:
+        return env
+    parent = os.path.dirname(plugin_dir())
+    home_plugins = os.path.join(os.path.expanduser("~"),
+                                ".config", "omarchy", "plugins")
+    if os.path.isdir(parent) and os.path.basename(parent) == "plugins":
+        return parent
+    return home_plugins
+
+
+def records_path():
+    return os.path.join(state_dir(), "records.jsonl")
+
+
+def instances_path():
+    return os.path.join(state_dir(), "instances.json")
+
+
+def settings_path():
+    return os.path.join(state_dir(), "ui-state.json")
+
+
+def tessera_state_dir():
+    return os.environ.get("TESSERA_STATE_DIR") or os.path.join(
+        state_home(), "omarchy", "tessera")
+
+
+def now_iso():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+# ----------------------------------------------------------------
+# Ids (GYST-shaped, PROVISIONAL — see the module docstring).
+
+def _fnv1a32(label):
+    h = 0x811C9DC5
+    for byte in label.encode("utf-8"):
+        h ^= byte
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def _fnv1a12(label):
+    return _fnv1a32(label) & 0xFFF
+
+
+def mint_session_uuid(surface, nonce):
+    """One session UUID for one admitted instance. The canon
+    carries the surface, the wall second and a caller nonce, so
+    two admissions of the same surface in the same second still
+    mint distinct ids (the tail differs)."""
+    canon = json.dumps({"lane": "container", "surface": surface,
+                        "ts": int(time.time()), "nonce": nonce},
+                       sort_keys=True, separators=(",", ":"))
+    tail = int.from_bytes(
+        hashlib.sha256(canon.encode()).digest()[:8], "big") \
+        & ((1 << 42) - 1)
+    ts = int(time.time()) & 0xFFFFFF
+    ns = _fnv1a12("lane:container")
+    value = ((0x400 << 116) | (ns << 104) | (ts << 80) | (8 << 76)
+             | (0 << 64) | (0b10 << 62) | (0x2 << 58) | (0 << 42)
+             | tail)
+    h = "%032x" % value
+    return "%s-%s-%s-%s-%s" % (h[0:8], h[8:12], h[12:16],
+                               h[16:20], h[20:32])
+
+
+def mint_record_id():
+    """A PROVISIONAL IMBUUID-shaped record id (version nibble
+    8, os.urandom) — the harness's own posture (surfacelib)."""
+    raw = bytearray(os.urandom(16))
+    raw[6] = (raw[6] & 0x0F) | 0x80
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    hexed = raw.hex()
+    return "%s-%s-%s-%s-%s" % (hexed[0:8], hexed[8:12],
+                               hexed[12:16], hexed[16:20],
+                               hexed[20:32])
+
+
+# ----------------------------------------------------------------
+# Discovery and admissibility.
+
+def _read_json(path):
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def _plugin_id_of(root):
+    manifest = _read_json(os.path.join(root, "manifest.json"))
+    if isinstance(manifest, dict) and manifest.get("id"):
+        return str(manifest["id"]), manifest
+    return os.path.basename(root), manifest
+
+
+def admissibility(reg, root):
+    """(ok, reason). The container section's own rules (CT15):
+    content names a component file inside the plugin tree;
+    capabilities come from the closed set only."""
+    if not isinstance(reg, dict):
+        return False, "registration is not a JSON object"
+    surface = reg.get("surface")
+    if not isinstance(surface, str) or not _SLUG.match(surface):
+        return False, "surface must be a slug string"
+    if not isinstance(reg.get("displayName"), str) \
+            or not reg.get("displayName"):
+        return False, "displayName must be a non-empty string"
+    section = reg.get("container")
+    if section is None:
+        return False, "no container section — installed, not " \
+                      "container-ready"
+    if not isinstance(section, dict):
+        return False, "container section is not an object"
+    content = section.get("content")
+    if not isinstance(content, str) or not content:
+        return False, "container.content must name a component file"
+    if os.path.isabs(content) or ".." in content.split("/"):
+        return False, "container.content must stay inside the " \
+                      "plugin tree"
+    if not os.path.isfile(os.path.join(root, content)):
+        return False, "container.content %r does not exist in " \
+                      "the plugin tree" % content
+    caps = section.get("capabilities")
+    if not isinstance(caps, list) \
+            or not all(isinstance(c, str) for c in caps):
+        return False, "container.capabilities must be a list " \
+                      "of strings"
+    for cap in caps:
+        if cap not in CLOSED_CAPS:
+            return False, "unknown capability %r — the set is " \
+                          "closed (CT13)" % cap
+    artifacts = section.get("artifacts", [])
+    if not isinstance(artifacts, list):
+        return False, "container.artifacts must be a list"
+    for entry in artifacts:
+        if not isinstance(entry, dict) or not entry.get("label") \
+                or entry.get("location") not in ("stateDir",
+                                                  "capturesDir") \
+                or not entry.get("pattern"):
+            return False, "each artifact entry needs a label, " \
+                          "a location (stateDir|capturesDir) " \
+                          "and a pattern"
+        if entry["location"] == "stateDir" \
+                and not entry.get("stateKey"):
+            return False, "a stateDir artifact entry needs a " \
+                          "stateKey"
+    keys = section.get("keys", [])
+    if not isinstance(keys, list):
+        return False, "container.keys must be a list"
+    for entry in keys:
+        if not isinstance(entry, dict) \
+                or not entry.get("key") \
+                or not entry.get("action") \
+                or not entry.get("gloss"):
+            return False, "each container.keys entry needs " \
+                          "key, action and gloss"
+    return True, ""
+
+
+def discover():
+    """Scan the plugins dir. Returns (admitted, others): each
+    admitted entry is the registration annotated with _root,
+    _panelId and the resolved content path; each other entry
+    names the plugin and why it is not in the switcher."""
+    admitted, others = [], []
+    root_dir = plugins_dir()
+    try:
+        names = sorted(os.listdir(root_dir))
+    except OSError:
+        return admitted, others
+    own = os.path.realpath(plugin_dir())
+    for name in names:
+        root = os.path.join(root_dir, name)
+        if not os.path.isdir(root):
+            continue
+        if os.path.realpath(root) == own:
+            continue  # the container is the host, not a surface
+        panel_id, _manifest = _plugin_id_of(root)
+        reg_path = os.path.join(root, "chat-surface.json")
+        if not os.path.isfile(reg_path):
+            others.append({"panelId": panel_id, "dir": name,
+                           "reason": "no chat-surface.json — "
+                                     "not a registered surface"})
+            continue
+        reg = _read_json(reg_path)
+        if reg is None:
+            others.append({"panelId": panel_id, "dir": name,
+                           "reason": "chat-surface.json is "
+                                     "unreadable or invalid JSON"})
+            continue
+        ok, reason = admissibility(reg, root)
+        if not ok:
+            others.append({"panelId": panel_id, "dir": name,
+                           "surface": reg.get("surface"),
+                           "reason": reason})
+            continue
+        reg = dict(reg)
+        reg["_root"] = root
+        reg["_panelId"] = panel_id
+        reg["_contentPath"] = os.path.join(
+            root, reg["container"]["content"])
+        admitted.append(reg)
+    return admitted, others
+
+
+def find_surface(surface):
+    admitted, _others = discover()
+    for reg in admitted:
+        if reg["surface"] == surface:
+            return reg
+    return None
+
+
+def any_registration(surface):
+    """A registration by surface name whether or not it is
+    admissible — admission refusals name the real reason."""
+    root_dir = plugins_dir()
+    try:
+        names = sorted(os.listdir(root_dir))
+    except OSError:
+        return None, None
+    for name in names:
+        root = os.path.join(root_dir, name)
+        reg = _read_json(os.path.join(root, "chat-surface.json"))
+        if isinstance(reg, dict) and reg.get("surface") == surface:
+            return reg, root
+    return None, None
+
+
+# ----------------------------------------------------------------
+# The record log (append-only) + the mem mirror.
+
+def read_records():
+    records = []
+    try:
+        with open(records_path(), "r", encoding="utf-8",
+                  errors="replace") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return records
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            continue  # per-line tolerant: one corrupt line
+            # never blanks the log (the v0.10.0 lesson)
+    return records
+
+
+def mem_add_path():
+    env = os.environ.get("CONTAINER_MEM_ADD")
+    if env:
+        return env if os.path.isfile(env) else None
+    path = os.path.join(plugins_dir(), "somacomarchy.imbuuid-mem",
+                        "bin", "mem-add")
+    return path if os.path.isfile(path) else None
+
+
+def _mirror_to_mem(record):
+    """Best-effort mirror of one record into imbuuid-mem.
+    Returns the receipt string the record carries."""
+    path = mem_add_path()
+    if not path:
+        return "absent — imbuuid-mem is not installed"
+    body = {"surface": SURFACE, "act": record["act"],
+            "sessionUuid": record.get("sessionUuid"),
+            "recordId": record["id"]}
+    body.update(record.get("body") or {})
+    try:
+        proc = subprocess.run(
+            [path, "--kind", "panel", "--source", PLUGIN_ID,
+             "--summary", record["summary"],
+             "--body", json.dumps(body)],
+            capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "failed — mem-add did not run: %s" % exc
+    if proc.returncode != 0:
+        return "failed — mem-add exited %d" % proc.returncode
+    return "written"
+
+
+def append_record(act, summary, session_uuid=None, surface=None,
+                  body=None):
+    """Append ONE record to the container's log and mirror it.
+    The session UUID rides as a top-level field whenever the
+    act belongs to a session — the pullable field the session
+    read and the mem pull both select on."""
+    os.makedirs(state_dir(), exist_ok=True)
+    records = read_records()
+    record = {
+        "seq": (records[-1]["seq"] + 1) if records else 1,
+        "ts": now_iso(),
+        "id": mint_record_id(),
+        "kind": "panel",
+        "source": PLUGIN_ID,
+        "surface": SURFACE,
+        "sessionUuid": session_uuid,
+        "act": act,
+        "summary": summary,
+        "body": body or {},
+    }
+    if surface is not None:
+        record["body"] = dict(record["body"])
+        record["body"]["surface"] = surface
+    record["memReceipt"] = _mirror_to_mem(record)
+    with open(records_path(), "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record) + "\n")
+    return record
+
+
+# ----------------------------------------------------------------
+# Instances.
+
+def load_instances():
+    data = _read_json(instances_path())
+    if not isinstance(data, dict):
+        return {"instances": [], "displayed": None}
+    data.setdefault("instances", [])
+    data.setdefault("displayed", None)
+    return data
+
+
+def save_instances(data):
+    os.makedirs(state_dir(), exist_ok=True)
+    tmp = instances_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1)
+    os.replace(tmp, instances_path())
+
+
+def open_instances(data=None):
+    data = data if data is not None else load_instances()
+    return [i for i in data["instances"] if i.get("state") == "open"]
+
+
+def get_instance(instance_id, data=None):
+    data = data if data is not None else load_instances()
+    for inst in data["instances"]:
+        if inst["instanceId"] == instance_id:
+            return inst
+    return None
+
+
+# ----------------------------------------------------------------
+# Settings (panel controls persisted by the panel itself).
+
+SETTING_DEFAULTS = {"captureKind": "fullscreen", "captureDir": "",
+                    "exportDir": ""}
+
+
+def load_settings():
+    data = _read_json(settings_path())
+    merged = dict(SETTING_DEFAULTS)
+    if isinstance(data, dict):
+        for key in SETTING_DEFAULTS:
+            if key in data:
+                merged[key] = data[key]
+    return merged
+
+
+def save_setting(key, value):
+    if key not in SETTING_DEFAULTS:
+        raise KeyError("unknown setting %r" % key)
+    data = _read_json(settings_path())
+    if not isinstance(data, dict):
+        data = {}
+    data[key] = value
+    os.makedirs(state_dir(), exist_ok=True)
+    tmp = settings_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1)
+    os.replace(tmp, settings_path())
+    return load_settings()
+
+
+# ----------------------------------------------------------------
+# The global keymap (the shortcuts popup's global scope).
+
+def global_keys():
+    """The container's own keybinding declaration: keys.json at
+    the tree root, entries of {key, action, gloss} — data, not
+    code, so the map can be re-declared without a code change.
+    An unreadable file degrades to an empty map the popup
+    states, never a crash."""
+    data = _read_json(os.path.join(plugin_dir(), "keys.json"))
+    if isinstance(data, dict) and isinstance(data.get("keys"),
+                                             list):
+        return data["keys"]
+    return []
+
+
+# ----------------------------------------------------------------
+# The session read (founder consequence, 2026-12-02 ~22:09 PT).
+
+def session_timeline(session_uuid):
+    """The ordered timeline of one session, derived from the
+    record log alone. A read, never a re-execution: nothing
+    here runs a verb, a capture or an ask — it reports what
+    the receipts say happened, in seq order, and nothing from
+    any other session."""
+    events = [r for r in read_records()
+              if r.get("sessionUuid") == session_uuid]
+    events.sort(key=lambda r: r.get("seq", 0))
+    return {
+        "sessionUuid": session_uuid,
+        "found": bool(events),
+        "count": len(events),
+        "events": [{"seq": r.get("seq"), "ts": r.get("ts"),
+                    "act": r.get("act"),
+                    "summary": r.get("summary"),
+                    "memReceipt": r.get("memReceipt")}
+                   for r in events],
+    }

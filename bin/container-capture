@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+# Ghost Catalog: SOM-DOC-11056 | somacomarchy.container | SoMaCoSF
+"""The container's Capture verb (CT8): the conversation
+surface's Omasnap route, generalized. The container never
+grows a second capture implementation — it delegates to
+bin/conversation-capture in the conversation surface's own
+tree (found by scanning the plugins dir), passing the
+container's captureDir setting through the route's own
+override. When the conversation surface is not installed, a
+grim fullscreen fallback remains; when neither route exists
+the capture is refused with the reason named — a missing tool
+is a line in the panel, never a silent no-op.
+
+The record lands under the DISPLAYED instance: --surface and
+--session name it, and the capture record carries the session
+UUID (CT8 + the session-recording consequence).
+
+  container-capture [kind] [--session <uuid>] [--surface <id>]
+
+Prints one JSON object.
+"""
+
+import argparse
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import containerlib as lib
+
+KINDS = ["fullscreen", "region", "windows", "smart", "scroll"]
+
+
+def find_conversation_capture():
+    root_dir = lib.plugins_dir()
+    try:
+        names = sorted(os.listdir(root_dir))
+    except OSError:
+        return None
+    for name in names:
+        path = os.path.join(root_dir, name, "bin",
+                            "conversation-capture")
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def captures_dir():
+    settings = lib.load_settings()
+    if settings.get("captureDir"):
+        return settings["captureDir"]
+    pictures = None
+    try:
+        proc = subprocess.run(["xdg-user-dir", "PICTURES"],
+                              capture_output=True, text=True,
+                              timeout=10)
+        if proc.returncode == 0 and proc.stdout.strip():
+            pictures = proc.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pictures = None
+    if not pictures:
+        pictures = os.environ.get("XDG_PICTURES_DIR") or \
+            os.path.join(os.path.expanduser("~"), "Pictures")
+    return os.path.join(pictures, "Captures")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="container-capture")
+    parser.add_argument("kind", nargs="?", default=None)
+    parser.add_argument("--session", default=None)
+    parser.add_argument("--surface", default=None)
+    args = parser.parse_args(argv[1:])
+    settings = lib.load_settings()
+    kind = args.kind or settings.get("captureKind") \
+        or "fullscreen"
+    if kind not in KINDS:
+        print(json.dumps({"error": "unknown capture kind %r "
+                                   "(kinds: %s)"
+                                   % (kind, ", ".join(KINDS))}))
+        return 1
+    result = None
+    route = find_conversation_capture()
+    if route:
+        env = dict(os.environ)
+        if settings.get("captureDir"):
+            env["CONVERSATION_CAPTURE_DIR"] = settings["captureDir"]
+        try:
+            proc = subprocess.run([route, "capture", kind],
+                                  capture_output=True, text=True,
+                                  timeout=120, env=env)
+            result = json.loads(proc.stdout)
+            result["via"] = "conversation-capture (the " \
+                            "Omasnap route, CT8)"
+        except (OSError, ValueError, subprocess.SubprocessError) \
+                as exc:
+            result = {"error": "the conversation capture route "
+                               "did not answer: %s" % exc}
+    elif shutil.which("grim"):
+        if kind != "fullscreen":
+            print(json.dumps({"error": "the grim fallback "
+                                       "captures fullscreen "
+                                       "only; kind %r needs "
+                                       "the Omasnap route" % kind}))
+            return 1
+        folder = captures_dir()
+        os.makedirs(folder, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        path = os.path.join(folder, "capture-%s-fullscreen.png"
+                            % stamp)
+        proc = subprocess.run(["grim", path],
+                              capture_output=True, text=True,
+                              timeout=60)
+        if proc.returncode == 0 and os.path.isfile(path):
+            result = {"file": path, "kind": kind,
+                      "via": "grim fallback (the conversation "
+                             "surface is not installed)"}
+        else:
+            result = {"error": "grim failed: %s"
+                               % (proc.stderr or "").strip()}
+    else:
+        print(json.dumps({"error": "no capture route: the "
+                                   "conversation surface is not "
+                                   "installed and grim is absent"}))
+        return 1
+    if args.session and not result.get("error"):
+        lib.append_record(
+            "capture",
+            "capture (%s) landed: %s"
+            % (kind, result.get("file") or result.get("path")
+               or "file name not reported"),
+            session_uuid=args.session, surface=args.surface,
+            body={"kind": kind, "result": result})
+    result["kind"] = kind
+    print(json.dumps(result))
+    return 0 if not result.get("error") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

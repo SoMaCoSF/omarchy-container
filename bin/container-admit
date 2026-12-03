@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+# Ghost Catalog: SOM-DOC-11056 | somacomarchy.container | SoMaCoSF
+"""The admission act (CT13-CT14): a surface instance exists
+only because the container admitted it.
+
+  container-admit admit --surface <id>
+      [--capabilities a,b] [--via switcher|door|duplicate]
+      [--of-instance <instance id>]
+  container-admit close --instance <instance id>
+
+Admission: the request is checked against the surface's
+registration — an unknown surface, a registration with no
+container section, a content component that does not exist,
+or a capability request outside the surface's declared set
+are each refused BY NAME, receipted as an admission-refused
+record, and never clamped (the imbue-panel crate's
+attenuation rule, admission.rs step 5). On success the system
+mints the session UUID (registry-issues posture: the surface
+never mints its own), the instance is persisted, and the
+admission record carries the session UUID as its pullable
+field. Duplicate is this same act with --of-instance: a
+SECOND admission with its own session UUID and the lineage
+named — never a copy of the instance (CT12).
+
+Close marks the instance closed (the record stays; nothing is
+deleted) and the display falls to the most recent remaining
+open instance, or to none.
+
+Prints exactly one JSON object. Refusals print
+{"error": "..."} and exit 1; usage errors exit 2.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import containerlib as lib
+
+
+def do_admit(args):
+    reg, root = lib.any_registration(args.surface)
+    if reg is None:
+        lib.append_record(
+            "admission-refused",
+            "admission refused: no registered surface named %r"
+            % args.surface, surface=args.surface,
+            body={"reason": "unknown surface"})
+        print(json.dumps({"error": "no registered surface "
+                                   "named %r" % args.surface}))
+        return 1
+    ok, reason = lib.admissibility(reg, root)
+    if not ok:
+        lib.append_record(
+            "admission-refused",
+            "admission refused for %r: %s" % (args.surface, reason),
+            surface=args.surface, body={"reason": reason})
+        print(json.dumps({"error": "surface %r is not "
+                                   "admissible: %s"
+                                   % (args.surface, reason)}))
+        return 1
+    declared = list(reg["container"].get("capabilities") or [])
+    if args.capabilities:
+        requested = [c.strip() for c in
+                     args.capabilities.split(",") if c.strip()]
+    else:
+        requested = list(declared)
+    over = [c for c in requested if c not in declared]
+    if over:
+        reason = ("capabilities %s are outside the surface's "
+                  "declared set %s — refused, not clamped"
+                  % (over, declared))
+        lib.append_record(
+            "admission-refused",
+            "admission refused for %r: %s" % (args.surface, reason),
+            surface=args.surface,
+            body={"reason": reason, "requested": requested,
+                  "declared": declared})
+        print(json.dumps({"error": reason}))
+        return 1
+    parent = None
+    if args.of_instance:
+        parent = lib.get_instance(args.of_instance)
+        if parent is None:
+            print(json.dumps({"error": "no instance %r to "
+                                       "duplicate" % args.of_instance}))
+            return 1
+        if parent["surface"] != args.surface:
+            print(json.dumps({"error": "instance %r is a %r "
+                                       "instance, not %r"
+                                       % (args.of_instance,
+                                          parent["surface"],
+                                          args.surface)}))
+            return 1
+    data = lib.load_instances()
+    nonce = "%d-%d" % (len(data["instances"]),
+                       len(lib.read_records()))
+    session_uuid = lib.mint_session_uuid(args.surface, nonce)
+    instance = {
+        "instanceId": lib.mint_record_id(),
+        "surface": args.surface,
+        "panelId": lib._plugin_id_of(root)[0],
+        "displayName": reg.get("displayName"),
+        "sessionUuid": session_uuid,
+        "capabilities": requested,
+        "admittedAt": lib.now_iso(),
+        "via": args.via,
+        "duplicateOf": args.of_instance,
+        "station": None,
+        "state": "open",
+    }
+    record = lib.append_record(
+        "admit",
+        "admitted %s as instance %s (session %s)"
+        % (args.surface, instance["instanceId"], session_uuid),
+        session_uuid=session_uuid, surface=args.surface,
+        body={"instance": {k: instance[k] for k in
+                           ("instanceId", "surface", "panelId",
+                            "sessionUuid", "capabilities", "via",
+                            "duplicateOf")}})
+    instance["admissionRecord"] = record["id"]
+    data["instances"].append(instance)
+    data["displayed"] = instance["instanceId"]
+    lib.save_instances(data)
+    print(json.dumps(instance, indent=1))
+    return 0
+
+
+def do_close(args):
+    data = lib.load_instances()
+    inst = lib.get_instance(args.instance, data)
+    if inst is None:
+        print(json.dumps({"error": "no instance %r"
+                                   % args.instance}))
+        return 1
+    if inst["state"] != "open":
+        print(json.dumps({"error": "instance %r is already %s"
+                                   % (args.instance, inst["state"])}))
+        return 1
+    inst["state"] = "closed"
+    inst["closedAt"] = lib.now_iso()
+    if data.get("displayed") == inst["instanceId"]:
+        remaining = [i for i in data["instances"]
+                     if i["state"] == "open"]
+        data["displayed"] = remaining[-1]["instanceId"] \
+            if remaining else None
+    lib.save_instances(data)
+    lib.append_record(
+        "close",
+        "closed instance %s of %s" % (inst["instanceId"],
+                                      inst["surface"]),
+        session_uuid=inst["sessionUuid"], surface=inst["surface"],
+        body={"instanceId": inst["instanceId"]})
+    print(json.dumps(inst, indent=1))
+    return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="container-admit")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p_admit = sub.add_parser("admit")
+    p_admit.add_argument("--surface", required=True)
+    p_admit.add_argument("--capabilities", default=None)
+    p_admit.add_argument("--via", default="switcher")
+    p_admit.add_argument("--of-instance", default=None)
+    p_close = sub.add_parser("close")
+    p_close.add_argument("--instance", required=True)
+    args = parser.parse_args(argv[1:])
+    if args.cmd == "admit":
+        return do_admit(args)
+    return do_close(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

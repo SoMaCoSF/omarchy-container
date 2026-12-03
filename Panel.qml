@@ -1,0 +1,1595 @@
+// Ghost Catalog: SOM-DOC-11056 | somacomarchy.container | SoMaCoSF
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+
+// somacomarchy.container panel: the ONE panel container
+// (SOM-DOC-11054; built as SOM-DOC-11056). Every admitted
+// surface renders as content inside this window under a common
+// header; surfaces shed their own windows while contained.
+//
+// The shell contract, mirrored from the fleet's panels: a panel
+// entry point is an Item exposing open(payloadJson) and
+// close(), owning its own FloatingWindow; a user-initiated
+// close is reported back through the injected `shell` facade.
+//
+// Header (CT1-CT6): the hex mark, the switcher (admitted
+// instances plus admissible surfaces not yet instanced), the
+// displayed instance's panel id and session UUID, and the
+// container verbs — Capture (CT8, the conversation surface's
+// Omasnap route via bin/container-capture), Detach (CT9: the
+// surface's own panel summoned by its door; the instance stays
+// admitted), Duplicate (CT12: a second admission, never a
+// copy), Close. The header also carries the shortcuts popup
+// (founder addition, 2026-12-02 ~22:18 PT): the global keymap
+// (keys.json, declared as data) over the displayed instance's
+// own declared map (its registration's container.keys);
+// switching instances swaps the popup's panel section, and a
+// panel that declares no keys gets the global map alone, stated
+// plainly in the popup.
+//
+// OPEN-6 (the loading mechanism): the container instantiates
+// the displayed surface's declared content component with a
+// QML Loader, by absolute file path into the surface's own
+// plugin tree, and hands it a `containerContext` object
+// (surface, panelId, instanceId, sessionUuid, plugin root,
+// capabilities). A QML component resolves its sibling types
+// and its Qt.resolvedUrl paths against its OWN directory, so
+// the surface's content drives its own bins exactly as its
+// standalone panel does. This is true content hosting, not
+// window docking; see BUILD.md for the evidence and the grade.
+//
+// Every text element in this chrome is a read-only TextEdit
+// with selectByMouse (CT7) — no plain Text carries content.
+//
+// The conversation box (CT25-CT28) is docked below the content:
+// bound to the displayed instance (its binding line names the
+// panel id), it sends through the conversation surface's own
+// ask path only (bin/conversation-ask in that surface's tree),
+// addressing the displayed surface through the decision seam's
+// explicit-address rule when the displayed surface is not the
+// conversation surface itself. Each ask receipts under the
+// displayed instance's session UUID.
+//
+// QML rendering is UNVERIFIED until the box (the fleet's
+// standing grade): this file is built to the fleet's own
+// idioms and delimiter-checked, and the OMEN is the acceptance
+// authority.
+Item {
+  id: root
+
+  property var shell: null
+  property bool closingFromHost: false
+  readonly property bool opened: window.visible
+  property string notice: ""
+
+  readonly property string pluginDir: {
+    var url = String(Qt.resolvedUrl("."))
+    return url.replace(/^file:\/\//, "")
+  }
+  readonly property string admitPath: pluginDir + "bin/container-admit"
+  readonly property string statePath: pluginDir + "bin/container-state"
+  readonly property string receiptPath: pluginDir + "bin/container-receipt"
+  readonly property string capturePath: pluginDir + "bin/container-capture"
+  readonly property string artifactsPath: pluginDir + "bin/container-artifacts"
+  readonly property string docsPath: pluginDir + "bin/container-docs"
+  readonly property string updateCheckPath: pluginDir + "bin/container-update-check"
+  readonly property string updatePath: pluginDir + "bin/container-update"
+
+  Probe {
+    id: probe
+    intervalSec: 15
+  }
+
+  // View state: "content" (the displayed instance's component
+  // plus its artifact door) or "state" (the container's own
+  // truth, ST1-ST5 in container form).
+  property string view: "content"
+
+  // The displayed instance and its surface registration, from
+  // the probe (the verbs' persisted truth — never re-derived
+  // here beyond lookup).
+  readonly property var displayed: probe.displayed
+  readonly property var displayedSurface: probe.surfaceOf(displayed)
+  readonly property string displayedPanelId: displayed
+    ? String(displayed.panelId || "") : ""
+  readonly property string displayedSession: displayed
+    ? String(displayed.sessionUuid || "") : ""
+  readonly property string sessionShort: displayedSession
+    ? displayedSession.substring(0, 8) + "…" : "—"
+
+  // The switcher model: open instances first, then admissible
+  // surfaces with no open instance, as "+ name" admit entries.
+  readonly property var switcherTargets: {
+    var out = []
+    var i, s
+    for (i = 0; i < probe.openInstances.length; i++)
+      out.push({kind: "instance",
+                id: probe.openInstances[i].instanceId,
+                label: String(probe.openInstances[i].displayName
+                              || probe.openInstances[i].surface)
+                       + " · " + String(
+                           probe.openInstances[i].sessionUuid
+                           || "").substring(0, 8)})
+    for (s = 0; s < probe.surfaces.length; s++) {
+      var has = false
+      for (i = 0; i < probe.openInstances.length; i++)
+        if (probe.openInstances[i].surface
+            === probe.surfaces[s].surface) has = true
+      if (!has)
+        out.push({kind: "admit", surface: probe.surfaces[s].surface,
+                  label: "+ " + String(probe.surfaces[s].displayName
+                                       || probe.surfaces[s].surface)})
+    }
+    return out
+  }
+  readonly property var switcherLabels: switcherTargets.map(
+    function (t) { return t.label })
+  readonly property int switcherIndex: {
+    for (var i = 0; i < switcherTargets.length; i++)
+      if (switcherTargets[i].kind === "instance"
+          && switcherTargets[i].id === probe.displayedId) return i
+    return -1
+  }
+
+  // Content Loader state.
+  property string loadedForInstance: ""
+  property string contentError: ""
+
+  // Artifact door state.
+  property var artifacts: []
+  property string artifactText: ""
+  property string artifactName: ""
+  property string artifactNotice: ""
+
+  // Conversation box state.
+  property var pendingAsk: null
+  property string liveReply: ""
+  property int askElapsed: 0
+  readonly property string askPath: probe.conversation
+    && probe.conversation.root
+    ? String(probe.conversation.root) + "/bin/conversation-ask" : ""
+  readonly property var boxThread: {
+    var m = probe.thread.slice()
+    if (pendingAsk) m.push(pendingAsk)
+    return m
+  }
+
+  // State view state.
+  property var updateCheck: null
+  property bool updateBusy: false
+  property string updateVerdict: ""
+  property var docsList: []
+  property string docsCurrent: ""
+  property string docsText: ""
+  property string sessionLookup: ""
+  property var sessionResult: null
+
+  // Settings field working copies (persisted through
+  // bin/container-state on Save — panel controls only).
+  property string captureDirField: ""
+  property string exportDirField: ""
+  property bool settingsLoaded: false
+
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.pendingAsk !== null
+    onTriggered: root.askElapsed = root.askElapsed + 1
+  }
+
+  function open(payloadJson) {
+    window.visible = true
+    probe.refresh()
+  }
+
+  function close() {
+    closingFromHost = true
+    window.visible = false
+    closingFromHost = false
+  }
+
+  function requestClose() {
+    if (shell && typeof shell.hide === "function")
+      shell.hide("somacomarchy.container")
+    else window.visible = false
+  }
+
+  function applySettings() {
+    if (settingsLoaded || !probe.settings) return
+    settingsLoaded = true
+    captureDirField = String(probe.settings.captureDir || "")
+    exportDirField = String(probe.settings.exportDir || "")
+  }
+
+  property string lastDisplayedId: ""
+
+  onDisplayedChanged: {
+    // Switching instances rebinds everything instance-shaped:
+    // the content component, the artifact door, the box. The
+    // probe re-parses every tick, so guard on the instance id —
+    // a refresh of the SAME instance changes nothing here.
+    var id = displayed ? String(displayed.instanceId) : ""
+    if (id === lastDisplayedId) return
+    lastDisplayedId = id
+    root.loadContent()
+    root.artifacts = []
+    root.artifactText = ""
+    root.artifactName = ""
+    root.artifactNotice = ""
+    if (displayed) root.refreshArtifacts()
+  }
+
+  function loadContent() {
+    if (!displayed || !displayedSurface) {
+      contentLoader.source = ""
+      loadedForInstance = ""
+      return
+    }
+    if (loadedForInstance === displayed.instanceId) return
+    loadedForInstance = String(displayed.instanceId)
+    contentError = ""
+    contentLoader.source = ""
+    contentLoader.source = "file://"
+      + String(displayedSurface.contentPath)
+  }
+
+  function onContentLoaded() {
+    if (!contentLoader.item) return
+    if ("containerContext" in contentLoader.item) {
+      contentLoader.item.containerContext = {
+        surface: String(displayed.surface),
+        panelId: displayedPanelId,
+        instanceId: String(displayed.instanceId),
+        sessionUuid: displayedSession,
+        pluginRoot: String(displayedSurface.root),
+        capabilities: displayed.capabilities || []
+      }
+    }
+  }
+
+  // ---- container verbs (each Process below is one verb) ----
+
+  function switcherPicked(index) {
+    var t = switcherTargets[index]
+    if (!t) return
+    if (t.kind === "admit") {
+      admitProcess.command = [admitPath, "admit", "--surface",
+                              t.surface, "--via", "switcher"]
+      admitProcess.running = true
+    } else if (t.id !== probe.displayedId) {
+      displayProcess.command = [statePath, "display", t.id]
+      displayProcess.running = true
+    }
+  }
+
+  function duplicateDisplayed() {
+    if (!displayed) return
+    admitProcess.command = [admitPath, "admit", "--surface",
+      String(displayed.surface), "--via", "duplicate",
+      "--of-instance", String(displayed.instanceId)]
+    admitProcess.running = true
+  }
+
+  function closeDisplayed() {
+    if (!displayed) return
+    closeProcess.command = [admitPath, "close", "--instance",
+                            String(displayed.instanceId)]
+    closeProcess.running = true
+  }
+
+  function detachDisplayed() {
+    if (!displayed) return
+    Quickshell.execDetached(["omarchy-shell", displayedPanelId,
+                             "open"])
+    receiptProcess.command = [receiptPath, "--session",
+      displayedSession, "--act", "detach", "--surface",
+      String(displayed.surface), "--summary",
+      "detached " + displayedPanelId
+      + " to its own panel (door summon); the instance stays "
+      + "admitted"]
+    receiptProcess.running = true
+    notice = "detached — " + displayedPanelId
+      + " summoned as its own panel"
+  }
+
+  function captureNow() {
+    if (!displayed) return
+    captureProcess.command = [capturePath,
+      String(probe.settings && probe.settings.captureKind
+             || "fullscreen"),
+      "--session", displayedSession, "--surface",
+      String(displayed.surface)]
+    captureProcess.running = true
+  }
+
+  function refreshArtifacts() {
+    if (!displayed) return
+    artifactsProcess.command = [artifactsPath, "--surface",
+                                String(displayed.surface)]
+    artifactsProcess.running = true
+  }
+
+  function openArtifact(name) {
+    artifactReadProcess.command = [artifactsPath, "--surface",
+      String(displayed.surface), "read", name]
+    artifactReadProcess.running = true
+  }
+
+  function exportArtifact(name) {
+    artifactExportProcess.command = [artifactsPath, "--surface",
+      String(displayed.surface), "export", name,
+      "--session", displayedSession]
+    artifactExportProcess.running = true
+  }
+
+  function receipt(act, summary) {
+    if (!displayed) return
+    receiptProcess.command = [receiptPath, "--session",
+      displayedSession, "--act", act, "--surface",
+      String(displayed.surface), "--summary", summary]
+    receiptProcess.running = true
+  }
+
+  // ---- the conversation box (CT25) ----
+
+  function askNow() {
+    var text = boxInput.text.trim()
+    if (text === "" || pendingAsk) return
+    if (!displayed) {
+      notice = "no instance is displayed — admit a surface first"
+      return
+    }
+    if (askPath === "") {
+      notice = "the conversation surface is not installed — "
+        + "the box has no ask path"
+      return
+    }
+    var wire = text
+    if (String(displayed.surface) !== "conversation")
+      wire = String(displayed.surface) + ": " + text
+    pendingAsk = {prompt: text, reply: "", pending: true,
+                  failed: false, ts: ""}
+    liveReply = ""
+    askElapsed = 0
+    boxInput.text = ""
+    receipt("ask", "ask from the container box, bound to "
+      + displayedPanelId + ": " + text.substring(0, 80))
+    askProcess.command = [askPath, wire]
+    askProcess.running = true
+  }
+
+  function onAskEvent(line) {
+    var ev = null
+    try { ev = JSON.parse(String(line || "")) } catch (e) { ev = null }
+    if (!ev || !ev.event) return
+    if (ev.event === "delta") {
+      liveReply += String(ev.text || "")
+      if (pendingAsk) pendingAsk.reply = liveReply
+      boxThreadView.positionViewAtEnd()
+    } else if (ev.event === "done") {
+      if (pendingAsk) {
+        pendingAsk.reply = String(ev.reply || liveReply)
+        pendingAsk.pending = false
+      }
+      pendingAsk = null
+      probe.refresh()
+    } else if (ev.event === "error") {
+      if (pendingAsk) {
+        pendingAsk.reply = String(ev.message || "the ask failed")
+        pendingAsk.failed = true
+        pendingAsk.pending = false
+      }
+      pendingAsk = null
+    }
+  }
+
+  // ---- update contract (State view) ----
+
+  function updateState() {
+    return updateCheck ? String(updateCheck.state || "unknown") : ""
+  }
+
+  function updateComponent() {
+    if (updateCheck && Array.isArray(updateCheck.components)
+        && updateCheck.components.length > 0)
+      return updateCheck.components[0]
+    return null
+  }
+
+  function updateGloss() {
+    var comp = updateComponent()
+    if (!comp) return "Not checked yet — Check grades this "
+      + "build against the published repo."
+    var cur = comp.current && comp.current.version
+      ? String(comp.current.version) : "?"
+    var up = comp.upstream && comp.upstream.version
+      ? String(comp.upstream.version) : null
+    switch (updateState()) {
+      case "current": return "Up to date (" + cur + ")"
+      case "available": return "Update available: " + cur
+        + " → " + (up || "?")
+      case "ahead": return "This build (" + cur + ") is ahead "
+        + "of the published " + (up || "?")
+        + " — nothing to install"
+      default: return "Could not check — "
+        + String(comp.reason || "no reason was given")
+    }
+  }
+
+  function runUpdateCheck() {
+    updateCheckProcess.command = [updateCheckPath]
+    updateCheckProcess.running = true
+  }
+
+  function runUpdate() {
+    updateBusy = true
+    updateVerdict = ""
+    updateProcess.command = [updatePath]
+    updateProcess.running = true
+  }
+
+  // ---- docs seat ----
+
+  function loadDocs() {
+    docsProcess.command = [docsPath]
+    docsProcess.running = true
+  }
+
+  function openDoc(name) {
+    docsCurrent = name
+    docReadProcess.command = [docsPath, name]
+    docReadProcess.running = true
+  }
+
+  // ---- session lookup (State view) ----
+
+  function lookupSession() {
+    var uuid = sessionLookup.trim()
+    if (uuid === "") return
+    sessionProcess.command = [statePath, "session", uuid]
+    sessionProcess.running = true
+  }
+
+  function saveSettingField(key, value) {
+    settingProcess.command = [statePath, "set", key, value]
+    settingProcess.running = true
+  }
+
+  // ---- verb processes ----
+
+  Process {
+    id: admitProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: { root.notice = ""; probe.refresh() }
+    }
+  }
+
+  Process {
+    id: closeProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: probe.refresh()
+    }
+  }
+
+  Process {
+    id: displayProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: probe.refresh()
+    }
+  }
+
+  Process {
+    id: receiptProcess
+    running: false
+    stdout: StdioCollector { waitForEnd: true }
+  }
+
+  Process {
+    id: captureProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        var out = null
+        try { out = JSON.parse(String(text || "")) }
+        catch (e) { out = null }
+        root.notice = out && out.file
+          ? "capture landed: " + String(out.file)
+          : (out && out.error ? "capture refused: "
+             + String(out.error) : "capture done")
+        probe.refresh()
+      }
+    }
+  }
+
+  Process {
+    id: artifactsProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        var out = null
+        try { out = JSON.parse(String(text || "")) }
+        catch (e) { out = null }
+        root.artifacts = out && Array.isArray(out.artifacts)
+          ? out.artifacts : []
+      }
+    }
+  }
+
+  Process {
+    id: artifactReadProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        var out = null
+        try { out = JSON.parse(String(text || "")) }
+        catch (e) { out = null }
+        if (out && out.text !== undefined) {
+          root.artifactName = String(out.name || "")
+          root.artifactText = String(out.text)
+          root.artifactNotice = out.truncated
+            ? "shown truncated at 64 KB — export for the whole file"
+            : ""
+        } else {
+          root.artifactNotice = out && out.error
+            ? String(out.error) : "the artifact did not open"
+        }
+      }
+    }
+  }
+
+  Process {
+    id: artifactExportProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        var out = null
+        try { out = JSON.parse(String(text || "")) }
+        catch (e) { out = null }
+        root.artifactNotice = out && out.exportedTo
+          ? "exported to " + String(out.exportedTo)
+          : (out && out.error ? String(out.error)
+             : "export finished")
+        probe.refresh()
+      }
+    }
+  }
+
+  Process {
+    id: askProcess
+    running: false
+    stdout: SplitParser {
+      onRead: function (line) { root.onAskEvent(line) }
+    }
+    onRunningChanged: {
+      if (!running && root.pendingAsk && !root.pendingAsk.failed
+          && root.liveReply === "") {
+        root.pendingAsk.reply = "the ask ended without an "
+          + "answer — see the Tessera panel's serve log"
+        root.pendingAsk.failed = true
+        root.pendingAsk.pending = false
+        root.pendingAsk = null
+      }
+    }
+  }
+
+  Process {
+    id: updateCheckProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        var out = null
+        try { out = JSON.parse(String(text || "")) }
+        catch (e) { out = null }
+        if (out) root.updateCheck = out
+      }
+    }
+  }
+
+  Process {
+    id: updateProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        root.updateBusy = false
+        var lines = String(text || "").trim().split("\n")
+        for (var i = lines.length - 1; i >= 0; i--)
+          if (lines[i].indexOf("verdict:") === 0) {
+            root.updateVerdict = lines[i]; break
+          }
+        if (root.updateVerdict === "")
+          root.updateVerdict = "the update verb printed no verdict"
+        probe.refresh()
+      }
+    }
+  }
+
+  Process {
+    id: docsProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        var out = null
+        try { out = JSON.parse(String(text || "")) }
+        catch (e) { out = null }
+        root.docsList = out && Array.isArray(out.docs)
+          ? out.docs : []
+      }
+    }
+  }
+
+  Process {
+    id: docReadProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        var out = null
+        try { out = JSON.parse(String(text || "")) }
+        catch (e) { out = null }
+        root.docsText = out && out.text ? String(out.text) : ""
+      }
+    }
+  }
+
+  Process {
+    id: sessionProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        var out = null
+        try { out = JSON.parse(String(text || "")) }
+        catch (e) { out = null }
+        root.sessionResult = out
+      }
+    }
+  }
+
+  Process {
+    id: settingProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: probe.refresh()
+    }
+  }
+
+  function displayInstance(id) {
+    displayProcess.command = [statePath, "display", id]
+    displayProcess.running = true
+  }
+
+  function cycleInstance(dir) {
+    var open = probe.openInstances
+    if (open.length < 2) return
+    var idx = -1
+    for (var i = 0; i < open.length; i++)
+      if (open[i].instanceId === probe.displayedId) idx = i
+    var next = open[(idx + dir + open.length) % open.length]
+    displayInstance(String(next.instanceId))
+  }
+
+  Connections {
+    target: probe
+    function onStatusChanged() { root.applySettings() }
+  }
+
+  // The global keymap, implemented as window-scoped chords
+  // (keys.json declares the same map as data for the popup;
+  // the two are kept in step — BUILD.md names the discipline).
+  // Chords fire while the container window holds focus; a
+  // Hyprland-level bind is the operator's (CT23).
+  Shortcut {
+    sequence: "Ctrl+Tab"
+    onActivated: root.cycleInstance(1)
+  }
+  Shortcut {
+    sequence: "Ctrl+Shift+Tab"
+    onActivated: root.cycleInstance(-1)
+  }
+  Shortcut {
+    sequence: "Ctrl+Shift+C"
+    onActivated: root.captureNow()
+  }
+  Shortcut {
+    sequence: "Ctrl+Shift+D"
+    onActivated: root.detachDisplayed()
+  }
+  Shortcut {
+    sequence: "Ctrl+Shift+N"
+    onActivated: root.duplicateDisplayed()
+  }
+  Shortcut {
+    sequence: "Ctrl+Shift+W"
+    onActivated: root.closeDisplayed()
+  }
+  Shortcut {
+    sequence: "Ctrl+/"
+    onActivated: keysPopup.open()
+  }
+  Shortcut {
+    sequence: "Ctrl+L"
+    onActivated: boxInput.forceActiveFocus()
+  }
+
+  FloatingWindow {
+    id: window
+    title: "Container"
+    color: Color.popups.background
+    implicitWidth: Math.min(940,
+      Screen.width > 0 ? Screen.width - 40 : 940)
+    implicitHeight: Math.min(900,
+      Screen.height > 0 ? Screen.height - 60 : 900)
+    visible: false
+
+    onVisibleChanged: {
+      if (!visible && !root.closingFromHost) root.requestClose()
+    }
+
+    Rectangle {
+      anchors.fill: parent
+      color: Color.popups.background
+      radius: Style.cornerRadius
+      focus: true
+      Keys.onEscapePressed: {
+        if (keysPopup.visible) keysPopup.close()
+        else root.requestClose()
+      }
+
+      ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: Style.space(14)
+        spacing: Style.space(8)
+
+        // ---------- header (CT1-CT6) ----------
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.space(8)
+
+          Canvas {
+            id: hexMark
+            width: 22
+            height: 22
+            property bool live: root.displayed !== null
+            onLiveChanged: requestPaint()
+            onPaint: {
+              var ctx = getContext("2d")
+              ctx.reset()
+              var w = width, h = height, cx = w / 2, cy = h / 2
+              var r = Math.min(w, h) / 2 - 1
+              ctx.beginPath()
+              for (var i = 0; i < 6; i++) {
+                var a = Math.PI / 3 * i - Math.PI / 2
+                var x = cx + r * Math.cos(a), y = cy + r * Math.sin(a)
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+              }
+              ctx.closePath()
+              ctx.lineWidth = 2
+              ctx.strokeStyle = live ? "#C9A227"
+                : Qt.darker(Color.foreground, 1.4)
+              ctx.stroke()
+            }
+          }
+
+          ComboBox {
+            id: switcher
+            Layout.preferredWidth: 300
+            model: root.switcherLabels
+            currentIndex: root.switcherIndex
+            onActivated: function (index) {
+              root.switcherPicked(index)
+            }
+          }
+
+          TextEdit {
+            Layout.fillWidth: true
+            text: root.displayed
+              ? root.displayedPanelId + "  ·  session "
+                + root.displayedSession
+              : "no instance displayed — pick a surface in the switcher to admit it"
+            readOnly: true
+            selectByMouse: true
+            color: Color.foreground
+            font.pixelSize: Style.font.caption
+            wrapMode: TextEdit.Wrap
+          }
+
+          Button {
+            text: "Capture"
+            enabled: root.displayed !== null
+              && (root.displayed.capabilities || [])
+                   .indexOf("capture") >= 0
+            onClicked: root.captureNow()
+          }
+          Button {
+            text: "Detach"
+            enabled: root.displayed !== null
+              && (root.displayed.capabilities || [])
+                   .indexOf("detach") >= 0
+            onClicked: root.detachDisplayed()
+          }
+          Button {
+            text: "Duplicate"
+            enabled: root.displayed !== null
+              && (root.displayed.capabilities || [])
+                   .indexOf("duplicate") >= 0
+            onClicked: root.duplicateDisplayed()
+          }
+          Button {
+            text: "Close"
+            enabled: root.displayed !== null
+            onClicked: root.closeDisplayed()
+          }
+          Button {
+            text: "Keys"
+            onClicked: keysPopup.open()
+          }
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.space(8)
+
+          Button {
+            text: "Content"
+            highlighted: root.view === "content"
+            onClicked: root.view = "content"
+          }
+          Button {
+            text: "State"
+            highlighted: root.view === "state"
+            onClicked: {
+              root.view = "state"
+              if (root.docsList.length === 0) root.loadDocs()
+              if (!root.updateCheck) root.runUpdateCheck()
+            }
+          }
+          TextEdit {
+            Layout.fillWidth: true
+            text: root.notice
+            visible: root.notice !== ""
+            readOnly: true
+            selectByMouse: true
+            color: Color.accent
+            font.pixelSize: Style.font.caption
+            wrapMode: TextEdit.Wrap
+          }
+        }
+
+        // ---------- content view ----------
+        ColumnLayout {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          visible: root.view === "content"
+          spacing: Style.space(8)
+
+          TextEdit {
+            Layout.fillWidth: true
+            visible: root.displayed === null
+            text: "Nothing is contained yet. Surfaces that "
+              + "declare a container section in their "
+              + "registration appear in the switcher; picking "
+              + "one admits it — the container checks the "
+              + "registration, enforces the declared capability "
+              + "ceiling, and mints the session UUID. Panels "
+              + "without a container section are listed in the "
+              + "State view with their reason."
+            readOnly: true
+            selectByMouse: true
+            color: Color.foreground
+            font.pixelSize: Style.font.body
+            wrapMode: TextEdit.Wrap
+          }
+
+          TextEdit {
+            Layout.fillWidth: true
+            visible: root.contentError !== ""
+            text: root.contentError
+            readOnly: true
+            selectByMouse: true
+            color: "#c0392b"
+            font.pixelSize: Style.font.body
+            wrapMode: TextEdit.Wrap
+          }
+
+          Loader {
+            id: contentLoader
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.displayed !== null
+            onLoaded: root.onContentLoaded()
+            onStatusChanged: {
+              if (status === Loader.Error)
+                root.contentError = "the content component for "
+                  + (root.displayedSurface
+                     ? String(root.displayedSurface.surface)
+                     : "the displayed surface")
+                  + " did not load — the component file is "
+                  + (root.displayedSurface
+                     ? String(root.displayedSurface.contentPath)
+                     : "?")
+            }
+          }
+
+          // The artifact door (CT29-CT32).
+          ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.displayed !== null
+              && (root.displayed.capabilities || [])
+                   .indexOf("artifacts") >= 0
+            spacing: Style.space(4)
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: "Artifacts — "
+                + (root.displayedSurface
+                   ? String(root.displayedSurface.displayName
+                            || root.displayedSurface.surface)
+                   : "")
+                + " (declared by the surface; the container "
+                + "invents no access)"
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            ListView {
+              Layout.fillWidth: true
+              Layout.preferredHeight: 96
+              clip: true
+              model: root.artifacts
+              delegate: RowLayout {
+                width: ListView.view.width
+                spacing: Style.space(8)
+                TextEdit {
+                  Layout.fillWidth: true
+                  text: String(modelData.label || "") + " · "
+                    + String(modelData.name || "") + " · "
+                    + String(modelData.size || 0) + " B"
+                  readOnly: true
+                  selectByMouse: true
+                  color: Color.foreground
+                  font.pixelSize: Style.font.caption
+                  wrapMode: TextEdit.Wrap
+                }
+                Button {
+                  text: "Open"
+                  onClicked: root.openArtifact(
+                    String(modelData.name))
+                }
+                Button {
+                  text: "Export"
+                  onClicked: root.exportArtifact(
+                    String(modelData.name))
+                }
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              visible: root.artifactNotice !== ""
+              text: root.artifactNotice
+              readOnly: true
+              selectByMouse: true
+              color: Color.accent
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            Flickable {
+              Layout.fillWidth: true
+              Layout.preferredHeight: 130
+              visible: root.artifactText !== ""
+              contentWidth: width
+              contentHeight: artifactView.implicitHeight
+              clip: true
+              ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+              }
+              TextEdit {
+                id: artifactView
+                width: parent.width
+                text: root.artifactText
+                readOnly: true
+                selectByMouse: true
+                color: Color.foreground
+                font.pixelSize: Style.font.caption
+                wrapMode: TextEdit.Wrap
+              }
+            }
+          }
+        }
+
+        // ---------- state view ----------
+        Flickable {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          visible: root.view === "state"
+          contentWidth: width
+          contentHeight: stateCol.implicitHeight
+          clip: true
+          ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+          }
+
+          ColumnLayout {
+            id: stateCol
+            width: parent.width
+            spacing: Style.space(10)
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: "Container — somacomarchy.container "
+                + (probe.status && probe.status.plugin
+                   ? String(probe.status.plugin.version || "")
+                   : "")
+                + " · " + root.pluginDir
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.body
+              wrapMode: TextEdit.Wrap
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: root.updateGloss()
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.body
+              wrapMode: TextEdit.Wrap
+            }
+
+            RowLayout {
+              spacing: Style.space(8)
+              Button {
+                text: "Check"
+                onClicked: root.runUpdateCheck()
+              }
+              Button {
+                text: "Update"
+                enabled: !root.updateBusy
+                  && root.updateState() === "available"
+                onClicked: root.runUpdate()
+              }
+              TextEdit {
+                Layout.fillWidth: true
+                text: root.updateVerdict
+                visible: root.updateVerdict !== ""
+                readOnly: true
+                selectByMouse: true
+                color: Color.accent
+                font.pixelSize: Style.font.caption
+                wrapMode: TextEdit.Wrap
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: "Instances — the switcher's truth. A session "
+                + "UUID is minted at admission and rides every "
+                + "receipt the session produces."
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            Repeater {
+              model: probe.instances
+              delegate: RowLayout {
+                Layout.fillWidth: true
+                spacing: Style.space(8)
+                TextEdit {
+                  Layout.fillWidth: true
+                  text: String(modelData.displayName
+                               || modelData.surface)
+                    + " · " + String(modelData.panelId || "")
+                    + " · session "
+                    + String(modelData.sessionUuid || "")
+                    + " · " + String(modelData.state || "")
+                  readOnly: true
+                  selectByMouse: true
+                  color: Color.foreground
+                  font.pixelSize: Style.font.caption
+                  wrapMode: TextEdit.Wrap
+                }
+                Button {
+                  text: "Display"
+                  visible: modelData.state === "open"
+                    && modelData.instanceId !== probe.displayedId
+                  onClicked: root.displayInstance(
+                    String(modelData.instanceId))
+                }
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              visible: probe.notAdmitted.length > 0
+              text: "Installed, not admitted:"
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            Repeater {
+              model: probe.notAdmitted
+              delegate: TextEdit {
+                Layout.fillWidth: true
+                text: String(modelData.panelId || modelData.dir
+                             || "")
+                  + " — " + String(modelData.reason || "")
+                readOnly: true
+                selectByMouse: true
+                color: Qt.darker(Color.foreground, 1.3)
+                font.pixelSize: Style.font.caption
+                wrapMode: TextEdit.Wrap
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              visible: probe.refusals.length > 0
+              text: "Admission refusals (receipted, never silent):"
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            Repeater {
+              model: probe.refusals
+              delegate: TextEdit {
+                Layout.fillWidth: true
+                text: String(modelData.summary || "")
+                readOnly: true
+                selectByMouse: true
+                color: "#c0392b"
+                font.pixelSize: Style.font.caption
+                wrapMode: TextEdit.Wrap
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: "Recent records — every act below carries "
+                + "its session UUID in the log; read one back "
+                + "with the session lookup."
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            Repeater {
+              model: probe.recent
+              delegate: TextEdit {
+                Layout.fillWidth: true
+                text: "#" + String(modelData.seq || "")
+                  + " " + String(modelData.act || "") + " — "
+                  + String(modelData.summary || "")
+                  + (modelData.sessionUuid
+                     ? " · session "
+                       + String(modelData.sessionUuid)
+                           .substring(0, 8)
+                     : "")
+                readOnly: true
+                selectByMouse: true
+                color: Color.foreground
+                font.pixelSize: Style.font.caption
+                wrapMode: TextEdit.Wrap
+              }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(8)
+              TextField {
+                id: sessionField
+                Layout.fillWidth: true
+                placeholderText: "session UUID — read its timeline"
+                text: root.sessionLookup
+                onTextEdited: root.sessionLookup = text
+                onAccepted: root.lookupSession()
+              }
+              Button {
+                text: "Read timeline"
+                onClicked: root.lookupSession()
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              visible: root.sessionResult !== null
+              text: root.sessionResult
+                ? (root.sessionResult.found
+                   ? "session " + root.sessionLookup + " — "
+                     + String(root.sessionResult.count)
+                     + " receipted acts. The timeline covers "
+                     + "receipted acts through verbs; it is not "
+                     + "a screen recording."
+                   : "no records under session "
+                     + root.sessionLookup)
+                : ""
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            Repeater {
+              model: root.sessionResult
+                && Array.isArray(root.sessionResult.events)
+                ? root.sessionResult.events : []
+              delegate: TextEdit {
+                Layout.fillWidth: true
+                text: String(modelData.ts || "") + "  "
+                  + String(modelData.act || "") + " — "
+                  + String(modelData.summary || "")
+                readOnly: true
+                selectByMouse: true
+                color: Color.foreground
+                font.pixelSize: Style.font.caption
+                wrapMode: TextEdit.Wrap
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: "Settings — panel controls, persisted by "
+                + "the panel itself."
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            RowLayout {
+              spacing: Style.space(8)
+              TextEdit {
+                text: "Capture kind"
+                readOnly: true
+                selectByMouse: true
+                color: Color.foreground
+                font.pixelSize: Style.font.caption
+              }
+              ComboBox {
+                model: ["fullscreen", "region", "windows",
+                        "smart", "scroll"]
+                currentIndex: {
+                  var k = probe.settings
+                    ? String(probe.settings.captureKind
+                             || "fullscreen") : "fullscreen"
+                  var m = ["fullscreen", "region", "windows",
+                           "smart", "scroll"]
+                  var i = m.indexOf(k)
+                  return i >= 0 ? i : 0
+                }
+                onActivated: function (index) {
+                  root.saveSettingField("captureKind",
+                    ["fullscreen", "region", "windows", "smart",
+                     "scroll"][index])
+                }
+              }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(8)
+              TextField {
+                Layout.fillWidth: true
+                placeholderText: "capture folder (blank = Pictures/Captures)"
+                text: root.captureDirField
+                onTextEdited: root.captureDirField = text
+              }
+              Button {
+                text: "Save"
+                onClicked: root.saveSettingField("captureDir",
+                                                 root.captureDirField)
+              }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(8)
+              TextField {
+                Layout.fillWidth: true
+                placeholderText: "export folder (blank = Documents)"
+                text: root.exportDirField
+                onTextEdited: root.exportDirField = text
+              }
+              Button {
+                text: "Save"
+                onClicked: root.saveSettingField("exportDir",
+                                                  root.exportDirField)
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: "Docs — the files this tree ships."
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            RowLayout {
+              spacing: Style.space(8)
+              Repeater {
+                model: root.docsList
+                delegate: Button {
+                  text: String(modelData.name || "")
+                  onClicked: root.openDoc(String(modelData.name))
+                }
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              visible: root.docsText !== ""
+              text: root.docsText
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+          }
+        }
+
+        // ---------- the conversation box (CT25) ----------
+        ColumnLayout {
+          Layout.fillWidth: true
+          spacing: Style.space(4)
+
+          TextEdit {
+            Layout.fillWidth: true
+            text: root.displayed
+              ? "Conversation — bound to " + root.displayedPanelId
+                + " · session " + root.sessionShort
+                + (probe.server && probe.server.up
+                   ? " · serving"
+                     + (probe.server.models
+                        && probe.server.models.length > 0
+                        ? " " + String(probe.server.models[0])
+                        : "")
+                   : " · the Tessera server is not answering")
+              : "Conversation — no instance displayed; the box "
+                + "binds when an instance is."
+            readOnly: true
+            selectByMouse: true
+            color: Color.foreground
+            font.pixelSize: Style.font.caption
+            wrapMode: TextEdit.Wrap
+          }
+
+          ListView {
+            id: boxThreadView
+            Layout.fillWidth: true
+            Layout.preferredHeight: 170
+            clip: true
+            model: root.boxThread
+            delegate: ColumnLayout {
+              width: ListView.view.width
+              spacing: Style.space(2)
+              TextEdit {
+                Layout.fillWidth: true
+                text: "you — " + String(modelData.prompt || "")
+                readOnly: true
+                selectByMouse: true
+                color: Color.accent
+                font.pixelSize: Style.font.body
+                wrapMode: TextEdit.Wrap
+              }
+              TextEdit {
+                Layout.fillWidth: true
+                text: modelData.pending
+                    && String(modelData.reply || "") === ""
+                  ? "asking… " + root.askElapsed + "s"
+                  : String(modelData.reply || "")
+                readOnly: true
+                selectByMouse: true
+                color: modelData.failed ? "#c0392b"
+                  : Color.foreground
+                font.pixelSize: Style.font.body
+                wrapMode: TextEdit.Wrap
+              }
+            }
+          }
+
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: Style.space(8)
+            TextField {
+              id: boxInput
+              Layout.fillWidth: true
+              placeholderText: root.displayed
+                ? "ask — the turn is addressed to the displayed surface"
+                : "admit a surface first"
+              enabled: root.displayed !== null
+              onAccepted: root.askNow()
+            }
+            Button {
+              text: "Ask"
+              enabled: root.displayed !== null
+                && root.pendingAsk === null
+              onClicked: root.askNow()
+            }
+          }
+        }
+      }
+
+      // ---------- the shortcuts popup ----------
+      Popup {
+        id: keysPopup
+        anchors.centerIn: parent
+        width: 580
+        height: Math.min(640, window.height - 80)
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+          | Popup.CloseOnPressOutside
+
+        background: Rectangle {
+          color: Color.popups.background
+          radius: Style.cornerRadius
+          border.color: Qt.darker(Color.foreground, 1.6)
+        }
+
+        contentItem: Flickable {
+          contentWidth: width
+          contentHeight: keysCol.implicitHeight
+          clip: true
+          ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+          }
+
+          ColumnLayout {
+            id: keysCol
+            width: parent.width
+            spacing: Style.space(6)
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: "Keyboard shortcuts"
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.body
+              wrapMode: TextEdit.Wrap
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: "Global — the container's map, in force in "
+                + "every instance (declared in keys.json)."
+              readOnly: true
+              selectByMouse: true
+              color: Color.accent
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            Repeater {
+              model: probe.status && probe.status.keys
+                ? probe.status.keys.global : []
+              delegate: RowLayout {
+                Layout.fillWidth: true
+                spacing: Style.space(10)
+                TextEdit {
+                  Layout.preferredWidth: 130
+                  text: String(modelData.key || "")
+                  readOnly: true
+                  selectByMouse: true
+                  color: Color.foreground
+                  font.pixelSize: Style.font.caption
+                  wrapMode: TextEdit.Wrap
+                }
+                TextEdit {
+                  Layout.fillWidth: true
+                  text: String(modelData.gloss || "")
+                  readOnly: true
+                  selectByMouse: true
+                  color: Color.foreground
+                  font.pixelSize: Style.font.caption
+                  wrapMode: TextEdit.Wrap
+                }
+              }
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              text: root.displayedSurface
+                ? "Panel — "
+                  + String(root.displayedSurface.displayName
+                           || root.displayedSurface.surface)
+                  + ", the displayed instance's own map "
+                  + "(declared in its registration)."
+                : "Panel — no instance is displayed."
+              readOnly: true
+              selectByMouse: true
+              color: Color.accent
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            TextEdit {
+              Layout.fillWidth: true
+              visible: !root.displayedSurface
+                || !root.displayedSurface.keys
+                || root.displayedSurface.keys.length === 0
+              text: root.displayedSurface
+                ? "This panel declares no keys of its own — "
+                  + "the global map above is the whole map here."
+                : "Admit a surface and its declared keys, if "
+                  + "it declares any, appear here."
+              readOnly: true
+              selectByMouse: true
+              color: Color.foreground
+              font.pixelSize: Style.font.caption
+              wrapMode: TextEdit.Wrap
+            }
+
+            Repeater {
+              model: root.displayedSurface
+                && root.displayedSurface.keys
+                ? root.displayedSurface.keys : []
+              delegate: RowLayout {
+                Layout.fillWidth: true
+                spacing: Style.space(10)
+                TextEdit {
+                  Layout.preferredWidth: 130
+                  text: String(modelData.key || "")
+                  readOnly: true
+                  selectByMouse: true
+                  color: Color.foreground
+                  font.pixelSize: Style.font.caption
+                  wrapMode: TextEdit.Wrap
+                }
+                TextEdit {
+                  Layout.fillWidth: true
+                  text: String(modelData.gloss || "")
+                  readOnly: true
+                  selectByMouse: true
+                  color: Color.foreground
+                  font.pixelSize: Style.font.caption
+                  wrapMode: TextEdit.Wrap
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+# Ghost Catalog: SOM-DOC-11056 | somacomarchy.container | SoMaCoSF
+"""The artifact door (CT29-CT32): a contained surface's files,
+reached through the container. What a surface exposes is what
+its registration declares (container.artifacts: label,
+location, pattern, stateKey) — the container invents no
+access of its own. Listing and reading are the container's
+verbs; re-running or mutating anything stays the surface's
+own verb in its own content (CT31).
+
+  container-artifacts --surface <id>            list
+  container-artifacts --surface <id> read <name>
+  container-artifacts --surface <id> export <name>
+      [--session <uuid>]
+
+Locations: stateDir = <state home>/omarchy/<stateKey>;
+capturesDir = the container's capture folder (the pictures
+world's Captures, or the captureDir setting). Read returns
+text only, capped; a binary file is refused by name — export
+it instead. Export copies into the exportDir setting (or
+~/Documents) and receipts under the session when one is given.
+"""
+
+import argparse
+import glob
+import json
+import os
+import shutil
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import containerlib as lib
+
+READ_CAP = 65536
+BINARY_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp",
+               ".mp4", ".zip", ".gz", ".bin")
+
+
+def location_dir(entry):
+    if entry["location"] == "capturesDir":
+        settings = lib.load_settings()
+        if settings.get("captureDir"):
+            return settings["captureDir"]
+        pictures = os.environ.get("XDG_PICTURES_DIR") or \
+            os.path.join(os.path.expanduser("~"), "Pictures")
+        return os.path.join(pictures, "Captures")
+    base = os.environ.get("CONTAINER_STATE_HOME") \
+        or os.path.join(lib.state_home(), "omarchy")
+    return os.path.join(base, entry["stateKey"])
+
+
+def surface_artifacts(surface):
+    reg = lib.find_surface(surface)
+    if reg is None:
+        return None, "no admissible surface named %r" % surface
+    rows = []
+    for entry in reg["container"].get("artifacts") or []:
+        folder = location_dir(entry)
+        for path in glob.glob(os.path.join(folder,
+                                           entry["pattern"])):
+            if not os.path.isfile(path):
+                continue
+            st = os.stat(path)
+            rows.append({"label": entry["label"],
+                         "name": os.path.basename(path),
+                         "path": path, "size": st.st_size,
+                         "mtime": int(st.st_mtime)})
+    rows.sort(key=lambda r: -r["mtime"])
+    return rows, None
+
+
+def resolve(surface, name):
+    rows, err = surface_artifacts(surface)
+    if err:
+        return None, err
+    for row in rows:
+        if row["name"] == name:
+            return row, None
+    return None, "no artifact named %r for surface %r" \
+        % (name, surface)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="container-artifacts")
+    parser.add_argument("--surface", required=True)
+    parser.add_argument("--session", default=None)
+    parser.add_argument("op", nargs="?", default="list")
+    parser.add_argument("name", nargs="?", default=None)
+    args = parser.parse_args(argv[1:])
+    if args.op == "list":
+        rows, err = surface_artifacts(args.surface)
+        if err:
+            print(json.dumps({"error": err}))
+            return 1
+        print(json.dumps({"surface": args.surface,
+                          "artifacts": rows}))
+        return 0
+    if args.op in ("read", "export"):
+        if not args.name:
+            print(json.dumps({"error": "%s needs an artifact "
+                                       "name" % args.op}))
+            return 2
+        row, err = resolve(args.surface, args.name)
+        if err:
+            print(json.dumps({"error": err}))
+            return 1
+        if args.op == "read":
+            if row["name"].lower().endswith(BINARY_EXTS):
+                print(json.dumps({"error": "%s is a binary "
+                                           "artifact — export "
+                                           "it instead"
+                                           % row["name"]}))
+                return 1
+            with open(row["path"], "rb") as fh:
+                raw = fh.read(READ_CAP + 1)
+            if b"\x00" in raw:
+                print(json.dumps({"error": "%s is not text — "
+                                           "export it instead"
+                                           % row["name"]}))
+                return 1
+            text = raw[:READ_CAP].decode("utf-8",
+                                         errors="replace")
+            print(json.dumps({"surface": args.surface,
+                              "name": row["name"],
+                              "path": row["path"],
+                              "truncated": len(raw) > READ_CAP,
+                              "text": text}))
+            return 0
+        settings = lib.load_settings()
+        dest_dir = settings.get("exportDir") or os.path.join(
+            os.path.expanduser("~"), "Documents")
+        os.makedirs(dest_dir, exist_ok=True)
+        dest = os.path.join(dest_dir, row["name"])
+        shutil.copy2(row["path"], dest)
+        if args.session:
+            lib.append_record(
+                "export", "exported artifact %s to %s"
+                % (row["name"], dest),
+                session_uuid=args.session, surface=args.surface,
+                body={"name": row["name"], "to": dest})
+        print(json.dumps({"surface": args.surface,
+                          "name": row["name"], "exportedTo": dest}))
+        return 0
+    print(json.dumps({"error": "unknown op %r" % args.op}))
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
