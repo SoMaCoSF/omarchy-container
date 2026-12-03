@@ -1858,3 +1858,45 @@ they land in `surfaces`, not `notAdmitted` — and
 ceiling (the fixture run is recorded with the ship).
 Rig renders of the switcher/Fleet seat over the fixture
 fleet are in the qml-rig renders for this version.
+
+Ship record (v0.5.2): tree suites on final bytes —
+tests/test_container.py 57/57 (53 prior + 4 new index-
+refresh tests), tests/test_header_budget.py 13/13, no
+skips. Fresh clone: 57 ran, OK with the 9 designed
+environment-gated skips (rig venv + sibling fleet trees;
+all pass in the tree run) + 13/13 header-budget. The five
+panels' own suites: tessera 26/26, removeyourdata 53/53,
+imbuuid-mem 50/50, forma 54/54, manager 21/21 — in tree
+and again in fresh clones of the pushed heads.
+
+Probe proof (fixture plugins dir, the five real updated
+trees + conversation + preflight + this tree, hermetic
+state): probe `surfaces` = conversation, forma, manager,
+memory, preflight, ryd, tessera; `notAdmitted` empty;
+fleet rows for all five = registered with the admit act;
+`bin/container-admit` admitted each against exactly its
+declared ceiling; an over-request (forma + capture) was
+refused, not clamped (CT13); the artifact doors listed
+tessera's serve.log, memory's export file, forma's
+install.json + a run receipt, manager's repo/fleet.json,
+and ryd's empty set (none declared).
+
+Rig renders, READ: renders/after-0.5.2-fleetseat-1920.png
+(the board: all five registered/admitted with their acts;
+forma displayed with Capture greyed — its ceiling on the
+face), renders/after-0.5.2-switcher-1920.png (the
+switcher list: both instances + Admit rows for the other
+five surfaces). One rig limitation named: Loader-hosted
+content components do not paint in the offscreen rig —
+the conversation surface's own device-proven Content.qml
+shows the same blank content seat in this harness, so
+the five new Content.qml files' rendering grade remains
+the box's, as their headers state. The Fleet seat's
+staleness line did not render in the fixture because the
+fixture pins the index by env override (never stale, by
+design); its binding is covered by the probe's fleetIndex
+field and the suite.
+
+Landing: build 8397dad + this record, pushed, ls-remote
+confirms main == HEAD. The fleet index row bumps (the
+five panels + container 0.5.2) are Witness's act.
