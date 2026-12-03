@@ -1479,3 +1479,144 @@ workspace tree); fresh clone 43 ran, OK with 9
 environment-gated skips (7 harness tests need the
 qml-rig venv beside the tree, 2 need the real fleet
 trees beside it — all 9 pass in the tree run).
+
+## v0.5.0 — the capability form + the agent manifest (founder law, 2026-12-03 ~01:02 PT)
+
+The founder's rule, verbatim, governing this build: "this
+is how you can tell agents exactly the capabilities they
+are allowed to do by being handed a capabilities uuid key
+manifest — which itself can call the widgets within that
+capability — so a capability invoked by an agent can
+execute multiple actions but the agent cannot execute the
+sub actions from the parent invocation individually."
+Spec: CONTAINER-SPEC §12 (CP1–CP10), appended
+augment-only after a .bk-v050 backup.
+
+### The record shapes
+
+- A CAPABILITY is a sealed composition declared beside
+  the widget forms — `container.agentCapabilities` in a
+  surface's registration, or `capabilities.json` in this
+  tree for the fleet's own:
+  `{capabilityId, name, title, detail, approvalClass,
+  actions}`. The face follows the widget face grammar;
+  `actions` are widget ids from the SAME owner's widget
+  set, both forms composable (declaration readings and
+  single-file QML). An action naming a widget the owner
+  does not declare unseals the composition — the
+  capability is not registered, the reason stated, the
+  surface never refused (capability_report, the
+  widget_report discipline). The capabilityId is a
+  UUID-shaped PROVISIONAL id (K1) authored into the
+  declaration; the registry never mints one silently.
+  Shipped: `fleet-overview`
+  (426b87ec-e077-8153-ba14-2ce48a8251a9) composing this
+  tree's five widgets (updates, last-heal, services,
+  activity, fleet-state), effective class clean.
+- The REGISTRY (containerlib.capability_registry) is
+  assembled at every read — own capabilities first, then
+  admitted surfaces in discovery order — one record per
+  id, a later duplicate a stated problem. Each record
+  states its owner, surface, declared class, EFFECTIVE
+  class and a classRaised flag. The registry issues,
+  never resolves (CP3).
+- A MANIFEST is a UUID-keyed record (PROVISIONAL) in the
+  state dir's manifests.json naming an agent identity +
+  the capability ids granted. The latest per agent is
+  active; issuance (`container-capability issue`) is an
+  operator act, receipted (`capability-manifest`), and
+  refuses an unknown id whole — a manifest can only
+  grant what the registry holds (CP8).
+
+### The resolver — bin/container-capability
+
+Verbs: `list` (the registry, operator view — actions
+shown, marked INTERNAL), `manifest --agent` (the agent's
+grants in the AGENT's view: id, name, face, effective
+class — never the composition — plus dangling ids),
+`issue`, `invoke <capabilityId> --agent <id>
+[--human-present]`, `invoke-widget <widgetId> --agent
+<id>` (the encapsulation refusal), `mint` (a fresh
+PROVISIONAL id for an author). Resolution happens at
+every invocation against the registry as it stands:
+registry membership, manifest presence, grant, class —
+each refusal receipted (`capability-refused`) with its
+reason named.
+
+### Encapsulation, enforced (CP5/CP6)
+
+Execution composes the widgets in declaration order
+under ONE invocation record (`capability-invoke`: agent,
+capability, effective class, human-present flag). Each
+sub-act is a child record (`capability-act`) parented to
+the invocation id, carrying the widget id and its grade
+— an act of the capability: no child receipt attributes
+itself to the agent. Readings pre-resolve so a file
+widget in the composition consumes the capability's
+readings through center.readings; a file widget is
+instantiated in the rig harness where the rig is present
+(its face receipted), and states the rig's absence where
+it is not — no fabricated faces, no invented effectors
+(CP9). The result returned to the agent carries each
+sub-act's form, grade and text — never a sub-act's
+address. The whole invocation reads back through
+`container-state session <invocationId>`.
+
+### The class rule (CP7)
+
+A widget's class defaults to clean; a widget declaration
+may mark it `gated` (widget_report validates the value
+on both widget forms). A capability's effective class is
+the max of its declared class and its parts', computed
+at registration and stated on the record. Sub-acts
+execute under the capability's class, never the agent's.
+A gated invocation without `--human-present` is refused,
+receipted.
+
+### Tests (headline first)
+
+test_encapsulation_direct_widget_refused: an agent
+holding mixed-bag is REFUSED `invoke-widget
+verdict-gated` (reason names the capability it holds),
+then invoking mixed-bag executes both widgets as
+children — the readings really resolved (ping counted the
+admitted conversation instance: "1"; the gated verdict
+read its file: grade ok), the children carry parentId +
+capabilityId and no agent attribution, the agent's
+result carries no widget ids, the refusal is receipted,
+and the timeline reads back [invoke, act, act]. Plus:
+registry + class-max (declared clean + gated part →
+gated, classRaised), the agent view hiding the
+composition, grants enforced (wrong grant / no manifest
+/ unknown id), gated-requires-human-present, manifest
+tamper (a hand-written manifest granting an unregistered
+id shows dangling and refuses at resolution; issuance
+refuses it too), direct-widget uncomposed (a strip
+reading, not an invocable unit) and unknown, the
+file-widget capability executing (face receipted where
+the rig is present, the absence stated where not), the
+agentCapabilities admissibility shape, and the shipped
+registry registering clean. Tallies at the ship record
+below.
+
+### Coordination + remainders
+
+- The conversation panel is NOT edited: CP10 specs the
+  agent-side seam (issue → invoke → read back) for the
+  browser-lane crew to consume; that lane's eight tools
+  are the named first candidate for declaration in this
+  form.
+- No Panel.qml change: the lane is registry, resolver
+  and receipts; nothing new renders, so nothing new is
+  owed a rig pass.
+- PROVISIONAL everywhere: capability, manifest and
+  invocation ids are local ids under K1 (CP2) — they key
+  this host's records and claim no registry authority.
+- A manifest is operator-written state; resolution
+  trusts nothing in it beyond the agent's name (CP8) —
+  but the store itself is a plain state file, like the
+  instance store; hardening it is the substrate's
+  question, not this lane's.
+
+Ship record: tree suite and fresh-clone suite at the
+landing commit below.

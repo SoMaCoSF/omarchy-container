@@ -86,6 +86,25 @@ somacomarchy.container`.
   the header verbs, and the strip carry the floors and
   the cap the fleet's offscreen QML rig verified by
   rendering this panel before it shipped.
+- Since v0.5.0 the container is the registrar for the
+  capability form (§12): a widget — a reading or a
+  single-file QML widget — may be composed into a
+  capability, a sealed composition declared in a
+  surface's `container.agentCapabilities` or in this
+  tree's `capabilities.json` under a UUID-shaped
+  PROVISIONAL capabilityId (K1). An agent invokes a
+  capability as one unit under one invocation receipt
+  when an operator-issued manifest grants it; the
+  manifest is the agent's entire authority for the
+  lane, resolution happens at every invocation against
+  the registry as it stands (`bin/container-capability`),
+  each sub-act is receipted as a child of the
+  invocation — an act of the capability, never of the
+  agent — and a composed widget is not addressable
+  outside its capability. A capability's effective
+  class is the max of its declared class and its
+  parts' (clean / gated), computed at registration; a
+  gated invocation requires a human present.
 - A surface becomes admissible by adding a `container`
   section to its registration: a content component (a
   windowless QML Item in its own tree), capabilities from the
@@ -114,6 +133,13 @@ somacomarchy.container`.
   `bin/container-docs` — the Docs seat.
   `bin/container-update-check` / `bin/container-update` — the
   fleet update contract (SOM-DOC-11016) against this repo.
+  `bin/container-capability` — the capability resolver
+  (since v0.5.0, §12): the registry (`list`), an agent's
+  grants (`manifest`), manifest issuance (`issue`), and
+  invocation (`invoke`, plus the `invoke-widget`
+  encapsulation refusal and `mint`). `capabilities.json`
+  — this tree's own capability declarations, beside
+  `widgets.json`.
 - `keys.json` — the global keymap, declared as data.
 - `WidgetFile.qml` — the file-form widget host (since
   v0.4.0, §11 W10–W14): loads one declared QML file's
