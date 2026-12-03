@@ -77,7 +77,15 @@ somacomarchy.container`.
   portable subset and hosted with the center superset —
   the file's face renders beside the readings, and a
   broken or nonconforming file renders its error on its
-  own chip.
+  own chip. Since v0.4.1 the switcher is hand-rolled —
+  a toggle button in the header and its list in the
+  layout, each row carrying its act as a button; no
+  popup window exists anywhere in the switcher (the
+  v0.3.2 device defect), the Settings capture-kind
+  picker is toggle buttons likewise, and the seats,
+  the header verbs, and the strip carry the floors and
+  the cap the fleet's offscreen QML rig verified by
+  rendering this panel before it shipped.
 - A surface becomes admissible by adding a `container`
   section to its registration: a content component (a
   windowless QML Item in its own tree), capabilities from the

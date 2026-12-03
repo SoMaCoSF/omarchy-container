@@ -1315,3 +1315,160 @@ attribution; sha256 of both files is recorded in
   anywhere yet: the strip shows faces by design (W13).
   A card seat for file widgets (desk or center) is a
   future surface decision, not this build.
+
+## v0.4.1 — the render rig + the popup class removed (founder verdict on the v0.3.2 box pass, 2026-12-03 ~00:37 PT)
+
+### The verdict and the method change
+
+Founder, on the v0.3.2 box pass: the header is FIXED
+(pinned top, the strip reads true, the identity on one
+line) — but the switcher ComboBox opened as a giant
+empty rectangle over the panel's top-left, the seat
+row clipped ("Co…"), and the Fleet seat was still not
+seen. "its still broken — i feel like we are doing
+this terribly." Correct about the method: this line
+shipped QML nobody had rendered; the founder's box
+was the render test. That ends with this version.
+
+**The law this build records: no fleet QML ships
+unrendered again where the rig can see it.** A build
+that changes Panel.qml renders it in the rig and READS
+the PNGs as part of its record, the way this one does
+below. The OMEN remains the acceptance authority for
+the real shell (layer surfaces, fonts, the shell theme
+are not modelled); the rig is the layout court —
+geometry, presence, and text discipline are proven
+here before a box pass is spent on them.
+
+### Part 1 — the rig (~/workspace/omarchy-plugin/qml-rig/)
+
+Route that worked: PySide6-Essentials 6.12.1 via pip
+into a venv (the distro-qmlscene route was not needed).
+One system library was missing (libEGL.so.1): the
+libegl1 .deb came from the archive.ubuntu.com noble
+pool and was EXTRACTED (not installed) into the rig's
+syslibs/, with LD_LIBRARY_PATH set by rig.sh — the
+TOOLS.md pattern. What the rig is:
+
+- `rig_types.py` — the REAL Quickshell.Io types,
+  registered from Python: Process drives a real
+  QProcess (the panel's real bins run; the probe's
+  JSON lands exactly as on the box), StdioCollector
+  buffers and emits streamFinished(text) and carries a
+  `text` property (both handler forms in the fleet
+  resolve), SplitParser emits per-line, and FileView
+  (added by the v0.4.0 crew) reads real files. One
+  hard-won finding: a QML-file singleton named `Color`
+  LOSES to QtQuick's built-in Color value type in stock
+  resolution regardless of import order — the qs.Commons
+  Color singleton is therefore registered from Python
+  too, with the shell's dark-theme values approximated
+  (layout evidence, never color authority).
+- `stubs/` — the Quickshell singleton (execDetached
+  logged), qs/Commons Style.qml, FloatingWindow.qml.
+- `fixture.py` — a disposable fixture HOME: the
+  conversation + preflight fixture plugins mirroring
+  the test suite's registrations, stub services, and a
+  preflight last-run, with preflight genuinely admitted
+  through the real bin. `rig.sh` + `render.py` render a
+  named panel at a named size to a PNG (offscreen +
+  software backend; seats and the switcher state are
+  drivable: `--seat`, `--switcher open`).
+
+BEFORE renders (v0.3.2 bytes, read): at 1280×960 the
+header pinned and the seat row completed — and the
+header over-subscribed (verbs pushed off the right
+edge, the identity clipped: the strip had no TOTAL
+cap, only per-chip caps). The switcher-open drive hit
+the settings ComboBox first and its popup rendered as
+a giant blank white rectangle EVEN IN STOCK OFFSCREEN
+CONTROLS — the popup class convicted in the rig
+itself, its geometry derived from the hidden seat's
+degenerate layout, not a shell quirk.
+
+### Part 2 — the switcher, hand-rolled
+
+The switcher ComboBox is gone. In its place, only
+components already device-proven on the box: a toggle
+Button in the header (same `id: switcher`, label =
+the current target + ▾/▴) flipping `switcherOpen`,
+and an IN-LAYOUT list under the seat row (Flickable,
+height-capped at 264, internal scroll) whose rows are
+the Fleet board's own pattern — selectable label +
+the row's act as a button (Display / Admit / Update /
+Install per row, derived in switcherTargets; a
+package-route row carries none). Picking a row closes
+the list. There is no popup anywhere in the switcher;
+the popup-geometry defect class ceases to exist. The
+Settings capture-kind ComboBox — the panel's only
+other popup-class control — is five toggle buttons
+now (highlighted = the current kind). The word
+ComboBox survives in this tree only in comments.
+
+Constraint treatment, completed: seat buttons and
+header verbs carry Layout.minimumWidth floors (their
+implicit width — they cannot be squeezed into "Co…"
+again), the seat-row notice is height-capped + clipped,
+and the widget strip is capped AS A WHOLE
+(Layout.maximumWidth 560, clip): sized to the data
+chips, with the v0.4.0 file-form chips clipping after
+them at narrow widths and nothing clipping at the
+founder's panel width — the strip degrades by clipping
+itself, never by taking the identity's or the verbs'
+width.
+
+### Part 3 — verify, the rebase, tallies
+
+AFTER renders from the shipped bytes (read):
+`after-0.4.1-switcher-open-1920.png` — header pinned,
+toggle up (▴), the strip reading, the identity on one
+line, all five verbs present; the seat row complete
+(Content/State/Fleet/Settings/Docs); the switcher
+list OPEN IN LAYOUT with every row and its act button
+(Admit for Conversation, Install ×6, package rows
+buttonless); the Fleet board below it with every
+row's button (Install / Admit / Open). 
+`after-0.4.1-settings.png` — the kind picker as five
+toggle buttons, fullscreen current. At 1280 the boards'
+columns overflow horizontally instead of wrapping
+(their row buttons sit past a 1280 window's edge; at
+1920 all are present) — recorded as a narrow-width
+observation, not fixed here; the founder's panel is
+wide, and the brief's named items (header, seats,
+switcher) hold at both widths.
+
+Coordination during the build: v0.4.0 (the single-file
+widget form) shipped from the v0.3.2 base @ 28790da
+while this work was in flight, so this version is
+v0.4.1, rebased onto 28790da. The rebase conflict was
+one insertion point (their widget-center block, my
+switcherOpen property) — resolved keep-both; the
+strip cap's interaction with their file chips is the
+one deliberate trade, recorded above and visible in
+the renders. The other crew's uncommitted work was
+never touched: this build ran in a worktree from
+dfee97a. The design crew's chrome-proposal/ and docs/
+are untouched.
+
+Suite: 43/43 in the tree (41 v0.4.0 + 2 new guards:
+the popup class stays out, the constraint floors and
+the strip cap stay in); fresh-clone suite at the ship
+record below.
+
+### Remainders (named, not hidden)
+
+- The keyboard-shortcuts popup remains a Popup — an
+  explicit-geometry, in-window reference card the
+  founder opens deliberately with the Keys verb; it is
+  not the switcher class this version removes, and it
+  has never shown the defect. Named here so the
+  "no popup" claim stays exact: no popup in the
+  SWITCHER, none in any picker.
+- The rig does not model layer-shell, the shell's
+  fonts, or the real theme colors; box acceptance of
+  v0.4.1 is still the founder's pass. What the rig
+  retires is the blind-ship: layout and presence are
+  now proven before the box is asked.
+- The 1280-wide board overflow (above) is owed a
+  width-discipline pass of its own if narrow panels
+  ever matter.
