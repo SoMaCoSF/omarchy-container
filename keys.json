@@ -77,9 +77,39 @@
    "gloss": "Close the shortcuts popup; otherwise release content focus back to the header",
    "key": "Escape",
    "scope": "global"
+  },
+  {
+   "action": "container.selectSeat",
+   "gloss": "Show the Content seat",
+   "key": "Ctrl+Alt+Shift+1",
+   "scope": "global"
+  },
+  {
+   "action": "container.selectSeat",
+   "gloss": "Show the State seat",
+   "key": "Ctrl+Alt+Shift+2",
+   "scope": "global"
+  },
+  {
+   "action": "container.selectSeat",
+   "gloss": "Show the Fleet seat (the God's View board)",
+   "key": "Ctrl+Alt+Shift+3",
+   "scope": "global"
+  },
+  {
+   "action": "container.selectSeat",
+   "gloss": "Show the Settings seat",
+   "key": "Ctrl+Alt+Shift+4",
+   "scope": "global"
+  },
+  {
+   "action": "container.selectSeat",
+   "gloss": "Show the Docs seat",
+   "key": "Ctrl+Alt+Shift+5",
+   "scope": "global"
   }
  ],
- "note": "The container's own map. Global scope: applies whenever the container holds focus, whatever instance is displayed. The Ctrl+Alt family, Ctrl+Tab / Ctrl+Shift+Tab, F6, Ctrl+/ and Escape are reserved (KB4) and never appear in a panel map. ADOPTED VERBATIM from keybindings/global.json (SOM-DOC-11058) on 2026-12-02 — this file is the container's shipped copy of that authored source; the entries, reserved list and stamp are the 11058 map unchanged.",
+ "note": "The container's own map. Global scope: applies whenever the container holds focus, whatever instance is displayed. The Ctrl+Alt family, Ctrl+Tab / Ctrl+Shift+Tab, F6, Ctrl+/ and Escape are reserved (KB4) and never appear in a panel map. Seat selection (container.selectSeat, added 2026-12-03 with the Fleet seat, container v0.3.1) takes numbered chords in the container's own Ctrl+Alt family, in declared seat order (Content / State / Fleet / Settings / Docs): Alt+<n> is the panel tab grammar (KB8a) and stays the panels' \u2014 the global map claiming it would collide with every panel map in the KB9 audits. ADOPTED VERBATIM from keybindings/global.json (SOM-DOC-11058) \u2014 this file is the container's shipped copy of that authored source; the entries, reserved list and stamp are the 11058 map, with the seat entries appended by the same amendment that updated the authored source.",
  "reserved": [
   {
    "key": "Ctrl+/",

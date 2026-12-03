@@ -189,8 +189,9 @@ Item {
     return Qt.darker(Color.foreground, 1.7)
   }
 
-  // The switcher model — God's View (v0.2.0): the fleet,
-  // whole. Open instances first, then admissible surfaces with
+  // The switcher model — the fleet, whole (v0.2.0; the
+  // God's View board itself is the Fleet seat, v0.3.1).
+  // Open instances first, then admissible surfaces with
   // no open instance as "+ name" admit entries, then every
   // remaining fleet row GREYED with its state in the label:
   // installed-but-unregistered and not-installed rows are

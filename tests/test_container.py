@@ -213,8 +213,10 @@ class ContainerCase(unittest.TestCase):
     def test_keys_ride_the_probe(self):
         probe = self.verb_json("container-probe")
         # The global map is the adopted SOM-DOC-11058 map:
-        # thirteen entries, namespaced actions, global scope.
-        self.assertEqual(len(probe["keys"]["global"]), 13)
+        # eighteen entries (the thirteen of the v1 map plus
+        # the five container.selectSeat chords, v0.3.1),
+        # namespaced actions, global scope.
+        self.assertEqual(len(probe["keys"]["global"]), 18)
         actions = {k["action"] for k in probe["keys"]["global"]}
         self.assertIn("container.shortcuts", actions)
         self.assertIn("container.capture", actions)
@@ -517,6 +519,29 @@ class ContainerCase(unittest.TestCase):
         self.assertTrue(station["thirdParty"])
         self.assertIn("no chat-surface.json",
                       station["reason"])
+        # Every row carries its Fleet-seat action (v0.3.1):
+        # the act it offers, or the why-not where none exists.
+        self.assertIsNone(rows["somacomarchy.container"]
+                          ["action"]["kind"])
+        self.assertIn("host itself",
+                      rows["somacomarchy.container"]
+                      ["action"]["whyNot"])
+        self.assertEqual(rows["somacomarchy.conversation"]
+                         ["action"]["kind"], "admit")
+        self.assertEqual(rows["somacomarchy.preflight"]
+                         ["action"]["kind"], "admit")
+        self.assertEqual(rows["somacomarchy.forma"]
+                         ["action"]["kind"], "update")
+        self.assertEqual(rows["somacomarchy.tessera"]
+                         ["action"]["kind"], "install")
+        seat = rows["somacomarchy.imbue-seat"]["action"]
+        self.assertIsNone(seat["kind"])
+        self.assertIn("package route", seat["whyNot"])
+        # A third-party row with no tracked repo offers no
+        # act, and the why-not says why.
+        self.assertIsNone(station["action"]["kind"])
+        self.assertIn("no fleet repo", station["action"]
+                      ["whyNot"])
         # Admission moves a registered row to admitted, live.
         inst = self.admit("conversation")
         probe = self.verb_json("container-probe")
@@ -525,6 +550,7 @@ class ContainerCase(unittest.TestCase):
         self.assertEqual(conv["state"], "admitted")
         self.assertEqual(conv["instances"],
                          [inst["instanceId"]])
+        self.assertEqual(conv["action"]["kind"], "open")
 
     def test_fleet_act_install_and_package(self):
         self._fleet_fixture()
@@ -591,13 +617,101 @@ class ContainerCase(unittest.TestCase):
             self.assertEqual(len(fh.read().strip().split("\n")),
                              1)
 
+    def test_fleet_act_admit_open_and_host(self):
+        self._fleet_fixture()
+        # A dry-run admit names the verb and changes nothing.
+        out = self.verb_json("container-fleet", "act",
+                             "somacomarchy.preflight",
+                             "--dry-run")
+        self.assertEqual(out["act"], "admit")
+        self.assertFalse(out["ran"])
+        self.assertIn("container-admit admit", out["command"])
+        probe = self.verb_json("container-probe")
+        rows = {r["panelId"]: r for r in probe["fleet"]}
+        self.assertEqual(rows["somacomarchy.preflight"]
+                         ["state"], "registered")
+        # Act on a registered row admits it — the admission
+        # lands, the instance is displayed, and both the
+        # admission record and the fleet-admit receipt exist.
+        out = self.verb_json("container-fleet", "act",
+                             "somacomarchy.conversation")
+        self.assertTrue(out["ran"])
+        self.assertEqual(out["act"], "admit")
+        self.assertTrue(out["instanceId"])
+        self.assertTrue(out["sessionUuid"])
+        probe = self.verb_json("container-probe")
+        self.assertEqual(probe["displayed"], out["instanceId"])
+        rows = {r["panelId"]: r for r in probe["fleet"]}
+        self.assertEqual(rows["somacomarchy.conversation"]
+                         ["state"], "admitted")
+        with open(os.path.join(self.state, "records.jsonl"),
+                  encoding="utf-8") as fh:
+            log = fh.read()
+        self.assertIn('"fleet-admit"', log)
+        self.assertIn('"admit"', log)
+        # Act on the now-admitted row opens it (displays its
+        # instance) and receipts the fleet-open.
+        out = self.verb_json("container-fleet", "act",
+                             "somacomarchy.conversation")
+        self.assertTrue(out["ran"])
+        self.assertEqual(out["act"], "open")
+        self.assertEqual(out["instanceId"],
+                         probe["displayed"])
+        with open(os.path.join(self.state, "records.jsonl"),
+                  encoding="utf-8") as fh:
+            self.assertIn('"fleet-open"', fh.read())
+        # The host row offers nothing, with the reason named.
+        out = self.verb_json("container-fleet", "act",
+                             "somacomarchy.container")
+        self.assertFalse(out["offered"])
+        self.assertIn("host itself", out["reason"])
+
+    def test_fleet_seat_structure(self):
+        with open(os.path.join(ROOT, "Panel.qml"),
+                  encoding="utf-8") as fh:
+            src = fh.read()
+        # The Fleet seat: its own button in declared seat
+        # order (Content, State, Fleet, Settings, Docs), its
+        # own view over the probe's fleet rows, and the row
+        # act dispatch through bin/container-fleet act.
+        self.assertIn('text: "Fleet"', src)
+        self.assertIn('root.showSeat("fleet")', src)
+        self.assertIn('visible: root.view === "fleet"', src)
+        self.assertIn('id: fleetCol', src)
+        self.assertIn("model: probe.fleet", src)
+        self.assertIn("root.fleetRowAct(modelData)", src)
+        self.assertIn("modelData.action", src)
+        order = [src.index('text: "%s"' % name) for name in
+                 ("Content", "State", "Fleet", "Settings",
+                  "Docs")]
+        self.assertEqual(order, sorted(order))
+        # The seat chords are wired in the same declared
+        # order, in the container's Ctrl+Alt family.
+        for n, seat in enumerate(
+                ("content", "state", "fleet", "settings",
+                 "docs"), start=1):
+            self.assertIn('"Ctrl+Alt+Shift+%d"' % n, src)
+            self.assertIn('root.showSeat("%s")' % seat, src)
+        # keys.json (the shipped global map) declares the
+        # same five seat chords, in the same order.
+        keys = json.loads(open(os.path.join(
+            ROOT, "keys.json"), encoding="utf-8").read())
+        seat_entries = [k for k in keys["keys"]
+                        if k["action"]
+                        == "container.selectSeat"]
+        self.assertEqual([k["key"] for k in seat_entries],
+                         ["Ctrl+Alt+Shift+%d" % n
+                          for n in range(1, 6)])
+        self.assertTrue(all("seat" in k["gloss"].lower()
+                            for k in seat_entries))
+
     def test_settings_seat_structure(self):
         with open(os.path.join(ROOT, "Panel.qml"),
                   encoding="utf-8") as fh:
             src = fh.read()
         self.assertIn('text: "Settings"', src)
         self.assertIn('text: "Docs"', src)
-        self.assertIn('root.view = "settings"', src)
+        self.assertIn('root.showSeat("settings")', src)
         self.assertIn('id: settingsCol', src)
         self.assertIn('id: docsCol', src)
         # The settings controls live in the settings seat, not
@@ -874,7 +988,7 @@ class ContainerCase(unittest.TestCase):
         # global map: the stamp rides the file, every entry
         # carries the full shape at global scope.
         self.assertEqual(keys["stamp"], "SOM-DOC-11058")
-        self.assertEqual(len(keys["keys"]), 13)
+        self.assertEqual(len(keys["keys"]), 18)
         for entry in keys["keys"]:
             self.assertTrue(entry["key"] and entry["action"]
                             and entry["gloss"])
