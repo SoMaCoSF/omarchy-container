@@ -435,5 +435,17 @@ the same posture as SOM-DOC-11016's apply + shell restart).
 
 ## Landing
 
-Recorded in the commit following this one, and in the fleet
-index (SoMaCoSF/somacomarchy-plugins) in the same act.
+- Container: SoMaCoSF/omarchy-container (public, created
+  under the founder's order) — v0.1.0 landed @
+  `643e0483c68666e1cd8aba673dbb8c55286e5fe3` (git ls-remote
+  == local HEAD); suite 16/16 run from the tree and again
+  from a fresh clone of the pushed copy.
+- Conversation 0.4.2: SoMaCoSF/omarchy-conversation @
+  9262d26, cleanup head `5e61cbb1a526c5e1f55df0ac52d17dc05344d2d3`;
+  suite 85/85 from the tree and from the landing clone; the
+  local dist zip was rebuilt (28 files, 120,048 B).
+- Preflight 0.2.3: SoMaCoSF/omarchy-preflight @
+  `54e8bd599a09160ed302864ead83a46910703c5d`; suite 30/30.
+- The fleet index (SoMaCoSF/somacomarchy-plugins) gained
+  the container row and the two version moves in the same
+  act.
