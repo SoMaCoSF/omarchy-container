@@ -73,6 +73,8 @@ Item {
     ? status.surfaces : []
   readonly property var notAdmitted: status
     && Array.isArray(status.notAdmitted) ? status.notAdmitted : []
+  readonly property var fleet: status && Array.isArray(status.fleet)
+    ? status.fleet : []
   readonly property var instances: status && Array.isArray(status.instances)
     ? status.instances : []
   readonly property var openInstances: instances.filter(

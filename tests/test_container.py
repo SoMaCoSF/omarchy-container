@@ -362,6 +362,239 @@ class ContainerCase(unittest.TestCase):
         self.assertFalse(timeline["found"])
         self.assertEqual(timeline["count"], 0)
 
+    # ---- discovery regression on the real trees (v0.2.0) ----
+
+    def test_discovery_regression_real_trees(self):
+        # The founder's device finding (2026-12-02 ~23:39 PT):
+        # the box's State view listed somacomarchy.conversation
+        # as "no chat-surface.json — not a registered surface"
+        # even though conversation ships a registration. This
+        # test runs discovery against the REAL conversation and
+        # preflight trees (copied into an installed layout): if
+        # both admit, discovery is correct against current
+        # trees and the box symptom comes from the installed
+        # copy, not the scan. (The registration entered
+        # conversation's repo in v0.4.0; a pre-0.4.0 installed
+        # copy has no chat-surface.json at all — the stale-copy
+        # shape is exercised in test_fleet_view_states below.)
+        copied = []
+        for name, surface in (("conversation-panel",
+                               "conversation"),
+                              ("preflight-panel", "preflight")):
+            tree = os.path.join(ROOT, "..", name)
+            reg_path = os.path.join(tree, "chat-surface.json")
+            man_path = os.path.join(tree, "manifest.json")
+            if not (os.path.isfile(reg_path)
+                    and os.path.isfile(man_path)):
+                continue
+            with open(reg_path, encoding="utf-8") as fh:
+                reg = json.load(fh)
+            content = reg["container"]["content"]
+            if not os.path.isfile(os.path.join(tree, content)):
+                continue
+            dest = os.path.join(self.plugins,
+                                "somacomarchy." + surface)
+            for fname in ("manifest.json", "chat-surface.json",
+                          content):
+                shutil.copy(os.path.join(tree, fname),
+                            os.path.join(dest, fname))
+            copied.append(surface)
+        if not copied:
+            self.skipTest("real fleet trees not present "
+                          "beside this tree")
+        probe = self.verb_json("container-probe")
+        admitted = {s["surface"]: s for s in probe["surfaces"]}
+        for surface in copied:
+            self.assertIn(surface, admitted)
+            self.assertTrue(admitted[surface]["contentPath"]
+                            .endswith("Content.qml"))
+
+    # ---- the fleet view (God's View, v0.2.0) ----
+
+    def _fleet_fixture(self):
+        plugin(self.plugins, "somacomarchy.forma",
+               "somacomarchy.forma", None, content=False)
+        plugin(self.plugins, "somacomarchy.manager",
+               "somacomarchy.manager", None, content=False)
+        plugin(self.plugins, "yakumy.station",
+               "yakumy.station", None, content=False)
+        base = "https://github.com/SoMaCoSF/omarchy-"
+        index = [
+            {"id": "somacomarchy.conversation",
+             "name": "Conversation", "version": "0.4.3",
+             "repo": base + "conversation",
+             "install": "omarchy plugin add " + base
+                        + "conversation --enable"},
+            {"id": "somacomarchy.preflight",
+             "name": "Preflight", "version": "0.2.4",
+             "repo": base + "preflight",
+             "install": "omarchy plugin add " + base
+                        + "preflight --enable"},
+            {"id": "somacomarchy.forma", "name": "Forma",
+             "version": "0.3.0", "repo": base + "forma",
+             "install": "omarchy plugin add " + base
+                        + "forma --enable"},
+            {"id": "somacomarchy.manager", "name": "Manager",
+             "version": "0.1.1", "repo": base + "manager",
+             "install": "omarchy plugin add " + base
+                        + "manager --enable"},
+            {"id": "somacomarchy.tessera", "name": "Tessera",
+             "version": "0.12.0", "repo": base + "tessera",
+             "install": "omarchy plugin add " + base
+                        + "tessera --enable"},
+            {"id": "somacomarchy.container",
+             "name": "Container", "version": "0.2.0",
+             "repo": base + "container",
+             "install": "omarchy plugin add " + base
+                        + "container --enable"},
+            {"id": "somacomarchy.imbue-seat",
+             "name": "Imbue Seat", "version": "1.0.0",
+             "repo": None, "install": None},
+        ]
+        path = os.path.join(self.tmp, "fleet-index.json")
+        write(path, json.dumps(index))
+        self.env["CONTAINER_FLEET_INDEX"] = path
+
+    def _runner_stub(self):
+        log = os.path.join(self.tmp, "runner.log")
+        stub = os.path.join(self.tmp, "runner-stub")
+        write(stub, "#!/bin/sh\necho \"$1\" >> %s\n" % log)
+        os.chmod(stub, 0o755)
+        self.env["CONTAINER_FLEET_RUNNER"] = stub
+        return log
+
+    def _wait_log(self, path, needle, timeout=5.0):
+        import time as _time
+        deadline = _time.time() + timeout
+        while _time.time() < deadline:
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as fh:
+                    if needle in fh.read():
+                        return True
+            _time.sleep(0.05)
+        return False
+
+    def test_fleet_view_states(self):
+        self._fleet_fixture()
+        probe = self.verb_json("container-probe")
+        rows = {r["panelId"]: r for r in probe["fleet"]}
+        self.assertEqual(rows["somacomarchy.container"]["state"],
+                         "host")
+        self.assertEqual(rows["somacomarchy.conversation"]
+                         ["state"], "registered")
+        self.assertEqual(rows["somacomarchy.preflight"]
+                         ["state"], "registered")
+        # The stale-copy shape: an installed tree with no
+        # chat-surface.json at all (a pre-registration copy,
+        # the box's conversation) reads installed-unregistered
+        # with the missing file named.
+        forma = rows["somacomarchy.forma"]
+        self.assertEqual(forma["state"],
+                         "installed-unregistered")
+        self.assertIn("no chat-surface.json", forma["reason"])
+        self.assertEqual(rows["somacomarchy.tessera"]["state"],
+                         "not-installed")
+        self.assertEqual(rows["somacomarchy.imbue-seat"]
+                         ["state"], "package-route")
+        station = rows["yakumy.station"]
+        self.assertEqual(station["state"],
+                         "installed-unregistered")
+        self.assertTrue(station["thirdParty"])
+        self.assertIn("no chat-surface.json",
+                      station["reason"])
+        # Admission moves a registered row to admitted, live.
+        inst = self.admit("conversation")
+        probe = self.verb_json("container-probe")
+        rows = {r["panelId"]: r for r in probe["fleet"]}
+        conv = rows["somacomarchy.conversation"]
+        self.assertEqual(conv["state"], "admitted")
+        self.assertEqual(conv["instances"],
+                         [inst["instanceId"]])
+
+    def test_fleet_act_install_and_package(self):
+        self._fleet_fixture()
+        log = self._runner_stub()
+        out = self.verb_json("container-fleet", "act",
+                             "somacomarchy.tessera")
+        self.assertTrue(out["ran"])
+        self.assertEqual(out["act"], "install")
+        self.assertTrue(self._wait_log(
+            log, "omarchy plugin add "
+                 "https://github.com/SoMaCoSF/omarchy-tessera "
+                 "--enable"))
+        with open(os.path.join(self.state, "records.jsonl"),
+                  encoding="utf-8") as fh:
+            self.assertIn("fleet-install", fh.read())
+        # A package-route row issues no command.
+        out = self.verb_json("container-fleet", "act",
+                             "somacomarchy.imbue-seat")
+        self.assertFalse(out["offered"])
+        self.assertIn("package route", out["reason"])
+        # A third-party row with no tracked repo offers nothing.
+        out = self.verb_json("container-fleet", "act",
+                             "yakumy.station")
+        self.assertFalse(out["offered"])
+        with open(log, encoding="utf-8") as fh:
+            self.assertEqual(len(fh.read().strip().split("\n")),
+                             1)
+
+    def test_fleet_act_update_offer_and_refusal(self):
+        self._fleet_fixture()
+        log = self._runner_stub()
+        # Forma's installed tree gains its update verb, and its
+        # published repo (the raw-template fixture) carries a
+        # container registration the installed copy predates.
+        verb = os.path.join(self.plugins, "somacomarchy.forma",
+                            "bin", "forma-update")
+        write(verb, "#!/bin/sh\nexit 0\n")
+        os.chmod(verb, 0o755)
+        raw_dir = os.path.join(self.tmp, "raw", "SoMaCoSF",
+                               "omarchy-forma")
+        write(os.path.join(raw_dir, "chat-surface.json"),
+              json.dumps({
+                  "surface": "forma", "displayName": "Forma",
+                  "container": {"content": "Content.qml",
+                                "capabilities": ["detach"]}}))
+        self.env["CONTAINER_RAW_TEMPLATE"] = \
+            "file://" + os.path.join(
+                self.tmp, "raw", "{owner}", "{repo}",
+                "chat-surface.json")
+        out = self.verb_json("container-fleet", "act",
+                             "somacomarchy.forma")
+        self.assertTrue(out["ran"])
+        self.assertEqual(out["act"], "update")
+        self.assertTrue(out["command"].endswith(
+            "bin/forma-update"))
+        self.assertTrue(self._wait_log(log, "forma-update"))
+        # Manager's published repo (no fixture file) carries no
+        # registration: cannot be hosted, nothing offered.
+        out = self.verb_json("container-fleet", "act",
+                             "somacomarchy.manager")
+        self.assertFalse(out["offered"])
+        self.assertIn("cannot be hosted", out["reason"])
+        with open(log, encoding="utf-8") as fh:
+            self.assertEqual(len(fh.read().strip().split("\n")),
+                             1)
+
+    def test_settings_seat_structure(self):
+        with open(os.path.join(ROOT, "Panel.qml"),
+                  encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn('text: "Settings"', src)
+        self.assertIn('text: "Docs"', src)
+        self.assertIn('root.view = "settings"', src)
+        self.assertIn('id: settingsCol', src)
+        self.assertIn('id: docsCol', src)
+        # The settings controls live in the settings seat, not
+        # in the State column.
+        self.assertLess(src.index("id: stateCol"),
+                        src.index("id: settingsCol"))
+        self.assertGreater(src.index("Settings — panel "
+                                     "controls"),
+                           src.index("id: settingsCol"))
+        self.assertGreater(src.index("Docs — the files"),
+                           src.index("id: docsCol"))
+
     # ---- settings ----
 
     def test_settings_roundtrip_and_unknown_key_refused(self):

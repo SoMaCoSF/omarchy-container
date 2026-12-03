@@ -16,8 +16,12 @@ import qs.Commons
 // close(), owning its own FloatingWindow; a user-initiated
 // close is reported back through the injected `shell` facade.
 //
-// Header (CT1-CT6): the hex mark, the switcher (admitted
-// instances plus admissible surfaces not yet instanced), the
+// Header (CT1-CT6): the hex mark, the switcher — since
+// v0.2.0 the God's View switcher: admitted instances,
+// admissible surfaces not yet instanced, and every remaining
+// fleet row greyed with its state (installed-unregistered,
+// not-installed, package-route), the greyed fleet rows being
+// select-to-act through bin/container-fleet — the
 // displayed instance's panel id and session UUID, and the
 // container verbs — Capture (CT8, the conversation surface's
 // Omasnap route via bin/container-capture), Detach (CT9: the
@@ -80,6 +84,7 @@ Item {
   readonly property string capturePath: pluginDir + "bin/container-capture"
   readonly property string artifactsPath: pluginDir + "bin/container-artifacts"
   readonly property string docsPath: pluginDir + "bin/container-docs"
+  readonly property string fleetPath: pluginDir + "bin/container-fleet"
   readonly property string updateCheckPath: pluginDir + "bin/container-update-check"
   readonly property string updatePath: pluginDir + "bin/container-update"
 
@@ -89,8 +94,12 @@ Item {
   }
 
   // View state: "content" (the displayed instance's component
-  // plus its artifact door) or "state" (the container's own
-  // truth, ST1-ST5 in container form).
+  // plus its artifact door), "state" (the container's own
+  // truth: identity, instances, the fleet states, records, the
+  // session lookup), "settings" (the container's own panel
+  // controls), or "docs" (the files this tree ships). Settings
+  // and Docs are their own seats since v0.2.0 — they sat inside
+  // State in v1 and the founder asked why they were there.
   property string view: "content"
 
   // The displayed instance and its surface registration, from
@@ -105,11 +114,20 @@ Item {
   readonly property string sessionShort: displayedSession
     ? displayedSession.substring(0, 8) + "…" : "—"
 
-  // The switcher model: open instances first, then admissible
-  // surfaces with no open instance, as "+ name" admit entries.
+  // The switcher model — God's View (v0.2.0): the fleet,
+  // whole. Open instances first, then admissible surfaces with
+  // no open instance as "+ name" admit entries, then every
+  // remaining fleet row GREYED with its state in the label:
+  // installed-but-unregistered and not-installed rows are
+  // select-to-act (the selection is the founder's tap:
+  // container-fleet installs the missing, or runs the update
+  // of a panel whose published repo carries the registration
+  // its installed copy predates); package-route rows are
+  // named and inert. The container's own row (state "host")
+  // and rows already covered above are not repeated.
   readonly property var switcherTargets: {
     var out = []
-    var i, s
+    var i, s, r
     for (i = 0; i < probe.openInstances.length; i++)
       out.push({kind: "instance",
                 id: probe.openInstances[i].instanceId,
@@ -127,6 +145,22 @@ Item {
         out.push({kind: "admit", surface: probe.surfaces[s].surface,
                   label: "+ " + String(probe.surfaces[s].displayName
                                        || probe.surfaces[s].surface)})
+    }
+    for (r = 0; r < probe.fleet.length; r++) {
+      var row = probe.fleet[r]
+      var nm = String(row.name || row.panelId || "")
+      if (row.state === "installed-unregistered")
+        out.push({kind: "fleet-act", grey: true,
+                  panelId: String(row.panelId),
+                  label: nm + " — installed, cannot be hosted yet"})
+      else if (row.state === "not-installed")
+        out.push({kind: "fleet-act", grey: true,
+                  panelId: String(row.panelId),
+                  label: nm + " — not installed · select to install"})
+      else if (row.state === "package-route")
+        out.push({kind: "package", grey: true,
+                  panelId: String(row.panelId),
+                  label: nm + " — package route"})
     }
     return out
   }
@@ -264,6 +298,12 @@ Item {
       admitProcess.command = [admitPath, "admit", "--surface",
                               t.surface, "--via", "switcher"]
       admitProcess.running = true
+    } else if (t.kind === "fleet-act") {
+      fleetActProcess.command = [fleetPath, "act", t.panelId]
+      fleetActProcess.running = true
+    } else if (t.kind === "package") {
+      notice = "package route — that panel arrives by its own "
+        + "installer, never a plugin add"
     } else if (t.id !== probe.displayedId) {
       displayProcess.command = [statePath, "display", t.id]
       displayProcess.running = true
@@ -496,6 +536,31 @@ Item {
     id: receiptProcess
     running: false
     stdout: StdioCollector { waitForEnd: true }
+  }
+
+  Process {
+    id: fleetActProcess
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: function (text) {
+        var out = null
+        try { out = JSON.parse(String(text || "")) }
+        catch (e) { out = null }
+        if (out && out.ran && out.act === "install")
+          root.notice = "install launched in a terminal — "
+            + "the panel joins the fleet when it lands; "
+            + "the switcher re-scans on the next probe"
+        else if (out && out.ran && out.act === "update")
+          root.notice = "update launched in a terminal — "
+            + "that panel's own update verb is running"
+        else if (out && out.offered === false)
+          root.notice = String(out.reason || "no act offered")
+        else if (out && out.error)
+          root.notice = String(out.error)
+        probe.refresh()
+      }
+    }
   }
 
   Process {
@@ -888,11 +953,24 @@ Item {
 
           ComboBox {
             id: switcher
-            Layout.preferredWidth: 300
+            Layout.preferredWidth: 340
             model: root.switcherLabels
             currentIndex: root.switcherIndex
             onActivated: function (index) {
               root.switcherPicked(index)
+            }
+            delegate: ItemDelegate {
+              width: switcher.width
+              contentItem: TextEdit {
+                text: modelData.label
+                readOnly: true
+                selectByMouse: true
+                color: modelData.grey
+                  ? Qt.darker(Color.foreground, 1.8)
+                  : Color.foreground
+                font.pixelSize: Style.font.body
+                verticalAlignment: TextEdit.AlignVCenter
+              }
             }
           }
 
@@ -956,8 +1034,20 @@ Item {
             highlighted: root.view === "state"
             onClicked: {
               root.view = "state"
-              if (root.docsList.length === 0) root.loadDocs()
               if (!root.updateCheck) root.runUpdateCheck()
+            }
+          }
+          Button {
+            text: "Settings"
+            highlighted: root.view === "settings"
+            onClicked: root.view = "settings"
+          }
+          Button {
+            text: "Docs"
+            highlighted: root.view === "docs"
+            onClicked: {
+              root.view = "docs"
+              if (root.docsList.length === 0) root.loadDocs()
             }
           }
           TextEdit {
@@ -1226,8 +1316,11 @@ Item {
 
             TextEdit {
               Layout.fillWidth: true
-              visible: probe.notAdmitted.length > 0
-              text: "Installed, not admitted:"
+              text: "Fleet — God's View: every panel in the "
+                + "index, graded against this box. Greyed "
+                + "states are the switcher's greyed rows: "
+                + "selecting one acts (install the missing, "
+                + "update the stale) — the selection is the tap."
               readOnly: true
               selectByMouse: true
               color: Color.foreground
@@ -1236,15 +1329,30 @@ Item {
             }
 
             Repeater {
-              model: probe.notAdmitted
+              model: probe.fleet
               delegate: TextEdit {
                 Layout.fillWidth: true
-                text: String(modelData.panelId || modelData.dir
+                text: String(modelData.name || modelData.panelId
                              || "")
-                  + " — " + String(modelData.reason || "")
+                  + " · " + String(modelData.state || "")
+                  + (modelData.installedVersion
+                     ? " · installed "
+                       + String(modelData.installedVersion)
+                     : "")
+                  + (modelData.indexVersion
+                     ? " · index "
+                       + String(modelData.indexVersion)
+                     : "")
+                  + (modelData.reason
+                     ? " — " + String(modelData.reason) : "")
                 readOnly: true
                 selectByMouse: true
-                color: Qt.darker(Color.foreground, 1.3)
+                color: (modelData.state
+                        === "installed-unregistered"
+                        || modelData.state === "not-installed"
+                        || modelData.state === "package-route")
+                  ? Qt.darker(Color.foreground, 1.6)
+                  : Color.foreground
                 font.pixelSize: Style.font.caption
                 wrapMode: TextEdit.Wrap
               }
@@ -1360,6 +1468,26 @@ Item {
               }
             }
 
+          }
+        }
+
+        // ---------- settings view ----------
+        Flickable {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          visible: root.view === "settings"
+          contentWidth: width
+          contentHeight: settingsCol.implicitHeight
+          clip: true
+          ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+          }
+
+          ColumnLayout {
+            id: settingsCol
+            width: parent.width
+            spacing: Style.space(10)
+
             TextEdit {
               Layout.fillWidth: true
               text: "Settings — panel controls, persisted by "
@@ -1431,6 +1559,26 @@ Item {
                                                   root.exportDirField)
               }
             }
+
+          }
+        }
+
+        // ---------- docs view ----------
+        Flickable {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          visible: root.view === "docs"
+          contentWidth: width
+          contentHeight: docsCol.implicitHeight
+          clip: true
+          ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+          }
+
+          ColumnLayout {
+            id: docsCol
+            width: parent.width
+            spacing: Style.space(10)
 
             TextEdit {
               Layout.fillWidth: true

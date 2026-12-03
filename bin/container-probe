@@ -76,6 +76,7 @@ def main(argv):
         "updateCheck": update_check,
         "surfaces": surfaces,
         "notAdmitted": others,
+        "fleet": lib.fleet_view(),
         "instances": data["instances"],
         "displayed": data["displayed"],
         "settings": lib.load_settings(),

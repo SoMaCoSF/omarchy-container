@@ -569,3 +569,167 @@ the same posture as SOM-DOC-11016's apply + shell restart).
   moved all three rows in the same act:
   SoMaCoSF/somacomarchy-plugins @
   `62c5f2c7aa4f2c052a86b4396e73017c6167d520`.
+
+## v0.2.0 — God's View (founder direction from device use, 2026-12-02 ~23:39 PT)
+
+The founder ran v0.1.x on OMEN-02: admission, the header and
+the conversation box work, but the switcher was fleet-blind —
+the State view listed every other plugin as "no
+chat-surface.json — not a registered surface," INCLUDING
+somacomarchy.conversation, which ships a registration. His
+words: "the dropdown should for me while we dev show all the
+panels — need an admin view, god's view — and greyed panels
+if selected, it will install it." And, pointing at the
+settings block sitting inside State: "why is this here."
+
+### The diagnosis (first, before any fix)
+
+**Discovery is correct; the box's installed conversation is
+stale.** Evidence, all reproduced this run:
+
+1. Discovery over an installed-layout fixture built from the
+   REAL published trees (fresh clones of
+   SoMaCoSF/omarchy-conversation @ 0.4.3 and
+   omarchy-preflight @ 0.2.4, laid out as
+   `plugins/somacomarchy.<name>/`) admits BOTH surfaces with
+   resolved content paths. The regression test
+   (`test_discovery_regression_real_trees`) copies the real
+   trees' manifest + registration + content component into
+   the fixture layout and asserts exactly that; it runs, it
+   does not skip, in this workspace.
+2. The registration entered conversation's repo in **v0.4.0**
+   (commit 5145486, "chat-surface registration"); the
+   container section followed in v0.4.2. The v0.3.0 tree
+   (a6cb12b) contains NO chat-surface.json at all. An
+   installed copy older than v0.4.0 therefore produces
+   exactly the box's line — "no chat-surface.json — not a
+   registered surface" — because in that copy the file
+   genuinely does not exist. The box's conversation was
+   device-proven in its pre-0.4.x form and its 0.4.x update
+   was still an unreported box-side step when the container
+   first ran.
+3. The remaining rows on the box were accurate as far as
+   they went: forma, imbuuid-mem, manager, tessera, cli and
+   removeyourdata ship no chat-surface.json even today, and
+   infomarchy / station are third-party. What was missing
+   was not accuracy but the DISTINCTION — a stale copy of a
+   panel whose repo HAS a registration reads identically to
+   a panel that has none anywhere. God's View exists to
+   make that distinction visible and actionable.
+
+No discovery fix was invented: the scan, filename and
+section rules are unchanged. What changed is what the
+container KNOWS around the scan (the index) and what a
+greyed row can DO (below).
+
+### What was built
+
+- **The merged fleet view** (`containerlib.fleet_view`,
+  served by the probe as `fleet`, readable standalone via
+  `bin/container-fleet`): the shipped fleet index
+  (`fleet.json` at the tree root — a snapshot copy of the
+  super repo's index, the same shape and discipline the
+  somacomarchy CLI ships, refreshed per release) graded
+  against the local plugins-dir scan. States: **host** (the
+  container itself), **admitted** (registered, open
+  instance), **registered** (container-ready, no open
+  instance), **installed-unregistered** (greyed; the
+  discovery reason named — a stale copy and a
+  never-registered panel now read differently, because the
+  act below can tell them apart), **not-installed**
+  (greyed), **package-route** (seat/theme: named, never a
+  plugin-add offer — the CLI's route rule, install line
+  prefix, verbatim). Installed dirs the index does not
+  carry (infomarchy, station, any unindexed member) are
+  appended with their discovery reason and a thirdParty
+  flag where the id is not the fleet's.
+- **The God's View switcher**: the header dropdown is the
+  fleet, whole — instances, admit entries, then the greyed
+  rows in index order, greyed in the delegate (dimmed
+  selectable text, CT7 holds) with the state in the label.
+- **Select-to-act** (`bin/container-fleet act <panelId>`):
+  the selection IS the founder's tap; nothing runs
+  automatically. A not-installed row launches
+  `omarchy plugin add <repo> --enable` terminal-mediated
+  (the fleet's install-class pattern, tessera-deps'
+  xdg-terminal-exec shape) and receipts `fleet-install`.
+  An installed-unregistered row fetches the PUBLISHED
+  repo's chat-surface.json at act time only (the probe
+  stays local): if the published repo carries a container
+  section the installed copy predates, the row runs that
+  plugin's own update verb (bin/<name>-update, never the
+  -check half) terminal-mediated and receipts
+  `fleet-update`; if it carries none, the act returns
+  `cannot-host` — "the published repo carries no container
+  registration — this panel cannot be hosted yet" — and
+  offers nothing. Package-route rows offer nothing with
+  the route named; third-party rows with no tracked repo
+  offer nothing with that stated. After an act, the panel
+  re-probes; the switcher re-scans.
+- **State view reorganization**: container settings
+  (capture kind, capture folder, export folder) moved OUT
+  of State into their own **Settings** seat; Docs into
+  their own **Docs** seat (both were nested in State in
+  v1 — the founder's "why is this here"). State keeps
+  identity + the update contract, instances, the fleet
+  states with reasons and both versions, admission
+  refusals, recent records, and the session timeline
+  lookup. Settings persistence is unchanged (the same
+  container-state verb path, roundtrip-tested; a structure
+  test pins the seats in Panel.qml).
+
+### Tests
+
+Container suite **22/22** (17 prior + 5 new): the
+real-tree discovery regression (runs, not skipped, against
+the workspace's real conversation/preflight trees); the
+fleet view rendering all states from fixtures (host /
+registered / admitted-after-admission /
+installed-unregistered with the stale-copy reason /
+not-installed / package-route / third-party
+installed-unregistered); select-to-install issuing the
+exact plugin-add command for a missing entry through the
+stub runner and none for a package entry or a repo-less
+third-party row, with the fleet-install receipt written;
+the update offer (published registration fixture +
+installed update verb → the verb is launched) and the
+cannot-host refusal (no published registration → offered:
+false, no command); the settings seat structure. The
+surfaces' suites: conversation **85/85** green (44+21+20);
+preflight's shipped 0.2.4 suite shows **one pre-existing,
+environment-sensitive failure** (`test_parity_with_skill_
+checker`: Tessera grades PASS vs UNKNOWN between its two
+checkers — a live-state parity read, unrelated to this
+build; preflight's working tree also carries another
+lane's uncommitted work, untouched here). QML delimiter
+balance stays green on all four QML files.
+
+### Landing
+
+- Container v0.2.0: SoMaCoSF/omarchy-container @
+  `PENDING` (git ls-remote == local HEAD); suite 22/22 from
+  the tree and again from a fresh clone of the pushed copy.
+- The fleet index (SoMaCoSF/somacomarchy-plugins) moved
+  the container row to 0.2.0 in the same act @ `PENDING`.
+
+### Remainders
+
+- QML rendering of the God's View dropdown (the custom
+  greyed delegate especially) is UNVERIFIED until the box,
+  as ever. If the shell's ComboBox rejects the delegate
+  shape, the labels still carry the state in text — the
+  grey is emphasis, not the only signal.
+- The published-registration check happens at act time and
+  reads the repo's HEAD chat-surface.json over the
+  network; RYD's registration, when it lands, must land on
+  the branch the box tracks — the check reads the default
+  branch, and RYD's imbued build lives on
+  imbuement-first-class (named here so the row's verdict
+  is read correctly until then).
+- The shipped fleet.json is a per-release snapshot: a
+  plugin published between container releases is absent
+  from the God's View index rows until the next container
+  release refreshes the copy (it still appears as an
+  installed-unregistered row once on the box). The CLI's
+  data has the same property; the refresh discipline is
+  the release, as with the CLI.

@@ -53,6 +53,7 @@ import os
 import re
 import subprocess
 import time
+import urllib.request
 from datetime import datetime
 
 PLUGIN_ID = "somacomarchy.container"
@@ -598,6 +599,250 @@ def keymap_report(entries):
                 "reserved keys cannot be shadowed (KB6)"
                 % (key, shadows))
     return rows, problems
+
+
+# ----------------------------------------------------------------
+# The fleet view (God's View, v0.2.0 — founder direction from
+# device use, 2026-12-02 ~23:39 PT).
+
+def fleet_index_path():
+    """The shipped fleet index: fleet.json at the tree root, a
+    snapshot copy of the super repo's index (the same shape the
+    somacomarchy CLI ships, SOM-DOC-11051/11055). Refreshed per
+    release; the local scan below is what grades each entry
+    against THIS box."""
+    env = os.environ.get("CONTAINER_FLEET_INDEX")
+    if env:
+        return env
+    return os.path.join(plugin_dir(), "fleet.json")
+
+
+def fleet_index():
+    data = _read_json(fleet_index_path())
+    return data if isinstance(data, list) else []
+
+
+def _entry_route(entry):
+    """'plugin' when the entry's own install line is an
+    `omarchy plugin add` (the CLI's rule, SOM-DOC-11051);
+    anything else is 'package' — the entry arrives by another
+    route and is never a plugin-add offer."""
+    inst = (entry or {}).get("install") or ""
+    return "plugin" if inst.startswith("omarchy plugin add") \
+        else "package"
+
+
+def _installed_dirs():
+    """panelId -> {dir, root, version} for every plugin dir on
+    this box (the container's own tree excluded — it is the
+    host, not a row in its own switcher scan)."""
+    out = {}
+    root_dir = plugins_dir()
+    try:
+        names = sorted(os.listdir(root_dir))
+    except OSError:
+        return out
+    own = os.path.realpath(plugin_dir())
+    for name in names:
+        root = os.path.join(root_dir, name)
+        if not os.path.isdir(root):
+            continue
+        if os.path.realpath(root) == own:
+            continue
+        panel_id, manifest = _plugin_id_of(root)
+        out[panel_id] = {
+            "dir": name, "root": root,
+            "version": (manifest or {}).get("version")}
+    return out
+
+
+def find_update_verb(root):
+    """The installed tree's own update verb (bin/<name>-update,
+    never the *-update-check half), or None. The fleet's
+    convention is one apply verb per plugin; when several
+    match, the one prefixed by the plugin dir's short name
+    wins."""
+    bin_dir = os.path.join(root, "bin")
+    try:
+        names = sorted(os.listdir(bin_dir))
+    except OSError:
+        return None
+    cands = [n for n in names
+             if n.endswith("-update")
+             and os.path.isfile(os.path.join(bin_dir, n))
+             and os.access(os.path.join(bin_dir, n), os.X_OK)]
+    if not cands:
+        return None
+    if len(cands) == 1:
+        return cands[0]
+    short = os.path.basename(root).split(".")[-1]
+    for cand in cands:
+        if cand.startswith(short + "-"):
+            return cand
+    return cands[0]
+
+
+def fleet_view():
+    """The merged fleet: the shipped index graded against the
+    local plugins dir. Every row carries a state:
+
+      host                    this container itself
+      admitted                registered, with an open instance
+      registered              container-ready, no open instance
+      installed-unregistered  on the box, but its installed copy
+                              carries no admissible registration
+                              (the reason names why)
+      not-installed           in the index, absent on this box
+      package-route           seat/theme: named, never offered
+                              as a plugin add
+
+    Installed dirs the index does not carry (third-party
+    plugins like infomarchy and station, or unindexed fleet
+    members) are appended with their discovery reason, so the
+    switcher shows every panel the box knows about."""
+    admitted, others = discover()
+    admitted_by_id = {reg["_panelId"]: reg for reg in admitted}
+    reason_by_id = {o["panelId"]: o.get("reason") for o in others}
+    installed = _installed_dirs()
+    data = load_instances()
+    open_by_surface = {}
+    for inst in data["instances"]:
+        if inst.get("state") == "open":
+            open_by_surface.setdefault(
+                inst["surface"], []).append(inst["instanceId"])
+    rows, seen = [], set()
+    for entry in fleet_index():
+        pid = entry.get("id")
+        if not pid:
+            continue
+        seen.add(pid)
+        row = {"panelId": pid,
+               "name": entry.get("name") or pid,
+               "repo": entry.get("repo"),
+               "install": entry.get("install"),
+               "indexVersion": entry.get("version"),
+               "route": _entry_route(entry)}
+        if pid == PLUGIN_ID:
+            row.update({"state": "host",
+                        "reason": "this container — the host "
+                                  "itself"})
+            rows.append(row)
+            continue
+        if row["route"] == "package":
+            row.update({"state": "package-route",
+                        "reason": "package route — arrives by "
+                                  "its own installer, never a "
+                                  "plugin add"})
+            rows.append(row)
+            continue
+        inst = installed.get(pid)
+        if inst is None:
+            row.update({"state": "not-installed",
+                        "reason": "not installed on this box"})
+        elif pid in admitted_by_id:
+            reg = admitted_by_id[pid]
+            row.update({"surface": reg["surface"],
+                        "installedVersion": inst["version"],
+                        "dir": inst["dir"]})
+            if reg["surface"] in open_by_surface:
+                row.update({
+                    "state": "admitted",
+                    "instances": open_by_surface[reg["surface"]]})
+            else:
+                row.update({"state": "registered"})
+        else:
+            row.update({
+                "state": "installed-unregistered",
+                "installedVersion": inst["version"],
+                "dir": inst["dir"],
+                "reason": reason_by_id.get(
+                    pid, "installed, not container-ready"),
+                "updateVerb": find_update_verb(inst["root"])})
+        rows.append(row)
+    for pid in sorted(installed):
+        if pid in seen:
+            continue
+        inst = installed[pid]
+        row = {"panelId": pid, "name": pid, "repo": None,
+               "install": None, "indexVersion": None,
+               "route": "plugin",
+               "installedVersion": inst["version"],
+               "dir": inst["dir"],
+               "thirdParty": not pid.startswith("somacomarchy.")}
+        if pid in admitted_by_id:
+            reg = admitted_by_id[pid]
+            row["surface"] = reg["surface"]
+            if reg["surface"] in open_by_surface:
+                row.update({
+                    "state": "admitted",
+                    "instances": open_by_surface[reg["surface"]]})
+            else:
+                row.update({"state": "registered"})
+        else:
+            row.update({
+                "state": "installed-unregistered",
+                "reason": reason_by_id.get(
+                    pid, "installed, not container-ready"),
+                "updateVerb": find_update_verb(inst["root"])})
+        rows.append(row)
+    return rows
+
+
+def fleet_row(panel_id):
+    for row in fleet_view():
+        if row["panelId"] == panel_id:
+            return row
+    return None
+
+
+def _repo_owner_name(repo):
+    match = re.search(r"github\.com[:/]([^/]+)/([^/#?]+?)(?:\.git)?$",
+                      repo or "")
+    if not match:
+        return None, None
+    return match.group(1), match.group(2)
+
+
+def published_registration(repo):
+    """The registration the plugin's PUBLISHED repo carries,
+    fetched at act time only (never in the probe — the probe
+    stays local and fast). Returns the parsed chat-surface.json
+    or None. The URL template is env-overridable so tests can
+    point it at fixtures."""
+    owner, name = _repo_owner_name(repo)
+    if not owner:
+        return None
+    template = os.environ.get(
+        "CONTAINER_RAW_TEMPLATE") or \
+        "https://raw.githubusercontent.com/{owner}/{repo}" \
+        "/HEAD/chat-surface.json"
+    url = template.format(owner=owner, repo=name)
+    try:
+        with urllib.request.urlopen(url, timeout=15) as fh:
+            data = json.loads(fh.read().decode("utf-8"))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def launch_fleet_command(command):
+    """Run one install-class command the fleet's way:
+    terminal-mediated (the tessera-deps pattern —
+    xdg-terminal-exec with a bash that stays open on the
+    verdict), detached. CONTAINER_FLEET_RUNNER overrides the
+    launcher (tests point it at a logging stub). Returns the
+    argv actually launched."""
+    runner = os.environ.get("CONTAINER_FLEET_RUNNER")
+    if runner:
+        argv = [runner, command]
+    else:
+        argv = ["xdg-terminal-exec", "--", "bash", "-lc",
+                command + "; echo; echo 'finished — you can "
+                          "close this terminal.'; exec bash"]
+    subprocess.Popen(argv, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+    return argv
 
 
 # ----------------------------------------------------------------

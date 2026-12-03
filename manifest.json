@@ -1,1 +1,45 @@
-{"author":"SoMaCoSF","barWidget":{"aliases":["container","panels"],"allowMultiple":false,"category":"System","defaultSection":"right","defaults":{"refreshIntervalSec":15},"description":"Container state: how many panel instances are admitted and open. Click summons the Container, the fleet's front door.","displayName":"Container","schema":[{"defaultValue":15,"key":"refreshIntervalSec","label":"Refresh interval (seconds)","max":300,"min":5,"step":5,"type":"integer"}]},"description":"The one panel container (SOM-DOC-11054, built as SOM-DOC-11056): every admitted surface renders as content inside this window under a common header — a switcher of admitted instances, the displayed instance's panel id and session UUID, and the container verbs (Capture through the conversation surface's Omasnap route, Detach to the surface's own panel, Duplicate as a second admission with its own session UUID, Close). A surface instance exists only by admission: the container checks the surface's registration, enforces its declared capability ceiling (an over-request is refused, never clamped), and mints the session UUID itself — PROVISIONAL ids under the K1 gate. Surfaces declare a content component in the container section of their chat-surface.json; the container instantiates it with a QML Loader inside this window (OPEN-6, true content hosting; QML rendering is device-verified, not VM-verified). Every receipt the container writes carries its session UUID as a pullable field, and bin/container-state session <uuid> reads a session's whole timeline back from the record log — a read, never a re-execution. The docked conversation box talks to the displayed instance through the conversation surface's own ask path only. All rendered text is selectable (CT7). Settings are panel controls persisted by the panel itself; the State view carries the in-panel Update button of the fleet update contract (SOM-DOC-11016).","entryPoints":{"barWidget":"BarWidget.qml","panel":"Panel.qml","service":"Service.qml"},"id":"somacomarchy.container","keepLoaded":true,"kinds":["service","bar-widget","panel"],"license":"MIT","name":"Container","schemaVersion":1,"version":"0.1.1"}
+{
+ "author": "SoMaCoSF",
+ "barWidget": {
+  "aliases": [
+   "container",
+   "panels"
+  ],
+  "allowMultiple": false,
+  "category": "System",
+  "defaultSection": "right",
+  "defaults": {
+   "refreshIntervalSec": 15
+  },
+  "description": "Container state: how many panel instances are admitted and open. Click summons the Container, the fleet's front door.",
+  "displayName": "Container",
+  "schema": [
+   {
+    "defaultValue": 15,
+    "key": "refreshIntervalSec",
+    "label": "Refresh interval (seconds)",
+    "max": 300,
+    "min": 5,
+    "step": 5,
+    "type": "integer"
+   }
+  ]
+ },
+ "description": "The one panel container (SOM-DOC-11054, built as SOM-DOC-11056): every admitted surface renders as content inside this window under a common header \u2014 a switcher of admitted instances, the displayed instance's panel id and session UUID, and the container verbs (Capture through the conversation surface's Omasnap route, Detach to the surface's own panel, Duplicate as a second admission with its own session UUID, Close). A surface instance exists only by admission: the container checks the surface's registration, enforces its declared capability ceiling (an over-request is refused, never clamped), and mints the session UUID itself \u2014 PROVISIONAL ids under the K1 gate. Surfaces declare a content component in the container section of their chat-surface.json; the container instantiates it with a QML Loader inside this window (OPEN-6, true content hosting; QML rendering is device-verified, not VM-verified). Every receipt the container writes carries its session UUID as a pullable field, and bin/container-state session <uuid> reads a session's whole timeline back from the record log \u2014 a read, never a re-execution. The docked conversation box talks to the displayed instance through the conversation surface's own ask path only. All rendered text is selectable (CT7). Since v0.2.0 the switcher is the God's View: it merges the shipped fleet index with the local plugins-dir scan and shows every panel with its state \u2014 admitted, registered, installed-unregistered (greyed, reason named), not-installed (greyed), package-route (named, never a plugin-add offer). Selecting a greyed row acts on it: a not-installed row runs its plugin add, an installed-unregistered row whose published repo carries a registration runs that plugin's own update verb \u2014 the selection is the founder's tap, nothing runs on its own. Settings and Docs are their own seats; the State view carries identity, instances, the fleet states, records, the session timeline lookup, and the in-panel Update button of the fleet update contract (SOM-DOC-11016).",
+ "entryPoints": {
+  "barWidget": "BarWidget.qml",
+  "panel": "Panel.qml",
+  "service": "Service.qml"
+ },
+ "id": "somacomarchy.container",
+ "keepLoaded": true,
+ "kinds": [
+  "service",
+  "bar-widget",
+  "panel"
+ ],
+ "license": "MIT",
+ "name": "Container",
+ "schemaVersion": 1,
+ "version": "0.2.0"
+}

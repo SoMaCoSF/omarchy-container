@@ -40,6 +40,22 @@ somacomarchy.container`.
   container sections and are admissible. Any other plugin is
   listed in the container's State view with the reason it is
   not admitted — stated, never an error.
+- **Since v0.2.0 the switcher is the God's View**: it merges
+  the shipped fleet index (`fleet.json`, refreshed per
+  release) with the local plugins-dir scan and shows every
+  panel with its state — admitted, registered,
+  installed-unregistered (greyed, reason named),
+  not-installed (greyed), package-route (named, never a
+  plugin-add offer). Third-party plugins on the box appear
+  as installed-unregistered with "no registration published"
+  as their reason's substance. Selecting a greyed row acts:
+  a not-installed row runs its `omarchy plugin add` in a
+  terminal; an installed-unregistered row whose published
+  repo carries a registration runs that plugin's own update
+  verb. The selection is the tap — nothing runs on its own.
+  Settings and Docs are their own seats in the panel;
+  State keeps identity, instances, the fleet states,
+  records, and the session lookup.
 - A surface becomes admissible by adding a `container`
   section to its registration: a content component (a
   windowless QML Item in its own tree), capabilities from the
