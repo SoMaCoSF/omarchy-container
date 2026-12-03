@@ -1900,3 +1900,41 @@ field and the suite.
 Landing: build 8397dad + this record, pushed, ls-remote
 confirms main == HEAD. The fleet index row bumps (the
 five panels + container 0.5.2) are Witness's act.
+
+## QML load gate — v0.5.3 (2026-12-03)
+
+- **The gate (fleet law).** Founder order, 2026-12-03
+  ~04:28 PT: every panel ships with a load gate, after
+  somacomarchy.forma's panel failed to launch on the
+  founder's box for a type-mismatched QML initializer no
+  structural test could see (forma 0.4.3 proved the
+  pattern). `tests/qml_load_gate.py` loads Panel.qml and Service.qml
+  under a real Qt6 runtime — the fleet qml-rig's venv,
+  stubs and registered types, the surfaces' own processes
+  running against a fixture HOME — captures every Qt
+  warning, and fails on any invalid-assignment warning
+  or any surface that errors or fails to create.
+  `tests/test_container_qml_gate.py` drives it from the suite (stated
+  skip when no rig is reachable, the fleet discipline).
+- **Result.** First run on the v0.5.2 bytes convicted
+  Service.qml — `IpcHandler is not a type`, the service
+  failed to create. Root cause was the RIG, not the
+  panel: the real shell exports IpcHandler from the
+  Quickshell module (the service imports Quickshell
+  only), and the rig registered no IpcHandler at all.
+  Fixed at the root in the rig: `rig_types.py` now
+  registers an IpcHandler type (load surface only; IPC
+  dispatch is not modelled and stays the box's grade)
+  under both Quickshell.Io and Quickshell. After the
+  rig fix: PASS — both surfaces created, zero errors,
+  zero invalid assignments. One recorded warning, a rig
+  artifact: Panel.qml's `fontFamily` reads
+  `Style.font.family`, which the rig's Style stub does
+  not carry. No plugin QML changed. (The container
+  carries no Content.qml of its own — it hosts other
+  surfaces' — so the gate loads the two surfaces that
+  are its own.)
+- **Grades, honestly.** Suite tally in the ship record.
+  The gate proves the surfaces INSTANTIATE under a real
+  Qt runtime; layout, look and feel on the device remain
+  the founder's box grade, as every wave before.
