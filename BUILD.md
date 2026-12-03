@@ -1768,5 +1768,18 @@ requires a founder order, and arrives as its own build
 with its own render record. Crews do not reopen the
 header as a side effect of other work.
 
-Ship record: PENDING — filled by the ship commit below
-this section's landing.
+Ship record: tree suite 66/66 (53 in
+tests/test_container.py, one pin amended — the strip
+placement pin now states the budget's order; 13 new in
+tests/test_header_budget.py), no skips; fresh clone 66
+ran, OK with 9 environment-gated skips (7 harness tests
+need the qml-rig venv beside the tree, 2 need the real
+fleet trees — all 9 pass in the tree run; the new
+header-budget suite runs in both, no skips). Landing:
+build 08256f0 + this record, pushed, ls-remote confirms
+main == HEAD. The fleet index row bump is Witness's
+act, per the brief. Device pass remains the founder's:
+the rig verifies in-window layout only — layer-shell,
+the box's font metrics, and the theme are OMEN-02's to
+confirm, and the panel's own Update button is his
+choice point under the standing push rule.
