@@ -706,11 +706,16 @@ balance stays green on all four QML files.
 
 ### Landing
 
-- Container v0.2.0: SoMaCoSF/omarchy-container @
-  `PENDING` (git ls-remote == local HEAD); suite 22/22 from
-  the tree and again from a fresh clone of the pushed copy.
+- Container v0.2.0: SoMaCoSF/omarchy-container — the
+  God's View commit `3610d9061c7c73083e44c016afbde5a138c6eea0`
+  plus the shipped-fleet.json refresh and this record
+  (git ls-remote == local HEAD); suite 22/22 from the tree
+  and again from a fresh clone of the pushed copy (the
+  real-tree regression skips in a bare clone — it needs
+  the workspace's sibling trees, and runs green there).
 - The fleet index (SoMaCoSF/somacomarchy-plugins) moved
-  the container row to 0.2.0 in the same act @ `PENDING`.
+  the container row to 0.2.0 in the same act @
+  `dc3cd0b4df2f40aa700e517b2d7366e45a471ec8`.
 
 ### Remainders
 
