@@ -974,8 +974,15 @@ five selectSeat entries in declared order. The two global
 ### Landing
 
 v0.3.1, built on v0.3.0 (588fc76 — the widget language
-landed first; this release is the next after it). Repo
-head and fresh-clone suite recorded at push time below.
+landed first; this release is the next after it). Pushed:
+repo head acf5746 (the four v0.3.1 commits over 588fc76);
+suite 29/29 on the tree and 29 OK from a fresh clone of
+the pushed repo (2 skip-guarded real-tree regressions
+skip in a bare clone, as designed). The SOM-DOC-11058
+validator re-run on the amended maps: VALID, 0
+collisions, 0 shadows, 72 panel + 18 global. The fleet
+index row bump in the super repo is WITNESS's act, as
+ever.
 
 ### Remainders
 
