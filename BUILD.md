@@ -553,3 +553,19 @@ the same posture as SOM-DOC-11016's apply + shell restart).
 - The fleet index (SoMaCoSF/somacomarchy-plugins) gained
   the container row and the two version moves in the same
   act.
+- **v0.1.1 (the 11058 reconciliation):** container landed @
+  `605eeef0a688ddb8c92c3a59deb45082ac4f912d` — suite 17/17
+  from the tree and again from a fresh clone of the pushed
+  copy. Conversation 0.4.3 landed:
+  SoMaCoSF/omarchy-conversation @
+  `8b059a08791055b68981e3e2c42fcfc78e51f28c` — suite 85/85
+  from the tree and from a fresh clone (the clone must sit
+  beside the imbuuid-mem tree: the suite resolves that
+  sibling by relative path, and a clone dropped in /tmp
+  fails on the missing sibling, not on the code). Preflight
+  0.2.4 landed: SoMaCoSF/omarchy-preflight @
+  `0096e0ce284167d8652f2a5239c9df7b961cecfd` — suite 30/30
+  from the tree and from a fresh clone. The fleet index
+  moved all three rows in the same act:
+  SoMaCoSF/somacomarchy-plugins @
+  `62c5f2c7aa4f2c052a86b4396e73017c6167d520`.
