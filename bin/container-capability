@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+# Ghost Catalog: SOM-DOC-11056 | somacomarchy.container | SoMaCoSF
+"""The capability resolver (SOM-DOC-11054 §12): the registry,
+the manifests, and invocation — the agent lane's only door.
+
+  container-capability list
+      the registry as it stands: every registered
+      capability (operator view — the composition is
+      shown, marked internal) plus every stated problem.
+  container-capability manifest --agent <id>
+      one agent's grants: its active manifest resolved
+      against the registry — the agent's view of each
+      granted capability (id, face, effective class;
+      never the composition), and any dangling ids.
+  container-capability issue --agent <id>
+      --capabilities <uuid,uuid,...> [--note <text>]
+      an OPERATOR act: issue (or re-issue) an agent's
+      manifest. Every id must be in the registry; an
+      unknown id refuses the whole issuance.
+  container-capability invoke <capabilityId> --agent <id>
+      [--human-present]
+      resolve and execute one invocation: the composed
+      widgets run in order under one invocation receipt,
+      each sub-act receipted as a child of the invocation.
+      A gated capability requires --human-present.
+  container-capability invoke-widget <widgetId> --agent <id>
+      the encapsulation refusal: a widget is never an
+      invocable address — composed, it is sealed inside
+      its capability; uncomposed, it is a strip reading.
+      Every attempt is refused and receipted.
+  container-capability mint
+      one fresh PROVISIONAL capability id (K1) for an
+      author to paste into a declaration.
+
+Prints exactly one JSON object; refusals and errors print
+their object and exit 1; usage errors exit 2. All ids are
+PROVISIONAL local ids under the K1 gate.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import containerlib as lib
+
+
+def _public(record):
+    """A registry record for print: internal resolution
+    state (the composed declarations) never prints."""
+    return {k: v for k, v in record.items()
+            if not k.startswith("_")}
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="container-capability")
+    sub = parser.add_subparsers(dest="verb")
+    sub.add_parser("list")
+    man = sub.add_parser("manifest")
+    man.add_argument("--agent", required=True)
+    iss = sub.add_parser("issue")
+    iss.add_argument("--agent", required=True)
+    iss.add_argument("--capabilities", required=True,
+                     help="comma-separated capability ids")
+    iss.add_argument("--note", default=None)
+    inv = sub.add_parser("invoke")
+    inv.add_argument("capability_id")
+    inv.add_argument("--agent", required=True)
+    inv.add_argument("--human-present", action="store_true")
+    iw = sub.add_parser("invoke-widget")
+    iw.add_argument("widget_id")
+    iw.add_argument("--agent", required=True)
+    sub.add_parser("mint")
+    args = parser.parse_args(argv[1:])
+
+    if args.verb == "list":
+        records, problems = lib.capability_registry()
+        print(json.dumps({
+            "capabilities": [_public(r) for r in records],
+            "problems": problems,
+            "note": "the registry as it stands (CP3): this "
+                    "tree's capabilities.json plus each "
+                    "admitted surface's "
+                    "container.agentCapabilities; actions are "
+                    "INTERNAL — an agent never sees a "
+                    "capability's composition (CP5)"},
+            indent=1))
+        return 0
+    if args.verb == "manifest":
+        manifest, granted, dangling = lib.agent_grants(
+            args.agent)
+        if manifest is None:
+            print(json.dumps({
+                "agent": args.agent, "manifest": None,
+                "grants": [], "dangling": [],
+                "note": "the agent holds no manifest — the "
+                        "manifest is the agent's entire "
+                        "authority for this lane (CP4)"},
+                indent=1))
+            return 0
+        print(json.dumps({
+            "agent": args.agent,
+            "manifest": {k: manifest.get(k) for k in
+                         ("manifestId", "agent", "capabilities",
+                          "issuedAt", "status", "provisional")},
+            "grants": [lib.agent_view(r) for r in granted],
+            "dangling": dangling,
+            "note": "grants resolve against the registry as "
+                    "it stands; a dangling id refuses at "
+                    "resolution (CP8)"}, indent=1))
+        return 0
+    if args.verb == "issue":
+        ids = [c.strip() for c in args.capabilities.split(",")
+               if c.strip()]
+        if not ids:
+            print(json.dumps({"error": "--capabilities names "
+                                       "no capability id"}))
+            return 2
+        try:
+            manifest = lib.issue_manifest(args.agent, ids,
+                                          note=args.note)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}))
+            return 1
+        print(json.dumps({"manifest": manifest}, indent=1))
+        return 0
+    if args.verb == "invoke":
+        result = lib.invoke_capability(
+            args.capability_id, args.agent,
+            human_present=args.human_present)
+        print(json.dumps(result, indent=1))
+        return 1 if result.get("refused") else 0
+    if args.verb == "invoke-widget":
+        result = lib.invoke_widget_direct(args.widget_id,
+                                          args.agent)
+        print(json.dumps(result, indent=1))
+        return 1
+    if args.verb == "mint":
+        print(json.dumps({"capabilityId": lib.mint_record_id(),
+                          "provisional": True,
+                          "note": "a PROVISIONAL local id "
+                                  "under the K1 gate — paste "
+                                  "it into a declaration; the "
+                                  "registry never mints one "
+                                  "silently (CP2)"}))
+        return 0
+    parser.print_usage(sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

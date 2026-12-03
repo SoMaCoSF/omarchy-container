@@ -45,6 +45,23 @@ stated on the record, never silent.
 The session read (`container-state session <uuid>`) derives a
 session's timeline from these records alone: a read, never a
 re-execution (the provops replay distinction, SOM-DOC-11033).
+
+Capabilities (§12, v0.5.0): a widget — declaration form or
+single-file form — may be composed into a CAPABILITY, a sealed
+composition an agent may invoke as one unit under one
+invocation receipt. An agent's authority for this lane is its
+MANIFEST (a UUID-keyed record in the state dir naming the
+capability ids granted; the latest per agent is the active
+one). Resolution happens at every invocation against the
+registry assembled here (this tree's capabilities.json plus
+each admitted surface's container.agentCapabilities) — the
+registry issues, never resolves: the manifest is checked, not
+interpreted. A capability's sub-acts are receipted as children
+of the invocation, acts of the capability, never of the agent;
+a widget composed in a capability is not addressable outside
+it, and a direct attempt is refused and receipted. Capability
+ids, manifest ids and invocation ids are PROVISIONAL local
+ids under the K1 gate, like every id above.
 """
 
 import hashlib
@@ -249,6 +266,14 @@ def admissibility(reg, root):
     widgets = section.get("widgets", [])
     if not isinstance(widgets, list):
         return False, "container.widgets must be a list"
+    # The capability form (§12): declaration shape is read by
+    # capability_report under the same stated-never-fatal
+    # discipline as widgets; only the list shape itself is an
+    # admissibility question, exactly as for widgets above.
+    agent_caps = section.get("agentCapabilities", [])
+    if not isinstance(agent_caps, list):
+        return False, "container.agentCapabilities must be " \
+                      "a list"
     # Widget entry shape is read by widget_report, under the
     # same stated-never-fatal discipline as keys (§11, W3).
     # Entry-level shape is NOT an admissibility question: the
@@ -1037,6 +1062,20 @@ def widget_report(entries):
                             "— the second is not rendered"
                             % entry["id"])
             continue
+        # A widget's approval class (§12, CP7): a reading is
+        # clean by default; a declaration may mark it gated
+        # (a file whose click acts, a reading over a sensitive
+        # source). The class only bites when the widget is
+        # composed into a capability — the capability's
+        # effective class is the max of its parts.
+        if "approvalClass" in entry \
+                and entry["approvalClass"] not in \
+                CAPABILITY_CLASSES:
+            problems.append(
+                "widget %r declares approvalClass %r — the "
+                "classes are clean and gated; not rendered"
+                % (entry["id"], entry["approvalClass"]))
+            continue
         if widget_form(entry) == "file":
             problem = _widget_file_problem(entry)
             if problem:
@@ -1544,3 +1583,626 @@ def widget_file_check(entry, base_dir):
         return False, "file %r does not exist in the tree" \
             % entry["file"]
     return True, ""
+
+
+# ----------------------------------------------------------------
+# Capabilities (§12, v0.5.0 — SOM-DOC-11054 §12, CP1–CP10).
+#
+# A capability is a SEALED COMPOSITION of widgets: a surface
+# (or the container itself, in capabilities.json) declares
+# {capabilityId, name, title, detail, approvalClass, actions}
+# where actions are widget ids from the SAME owner's widget
+# set — declaration-form readings and single-file widgets
+# alike (CP1). The capabilityId is a UUID-shaped PROVISIONAL
+# id authored into the declaration (CP2); the registry never
+# mints one silently, because a manifest names ids and an id
+# that moves under it would move the grant.
+#
+# The registry assembled here ISSUES, never resolves (CP3):
+# resolution happens at every invocation, against the
+# registry as it stands at that moment. An agent's authority
+# is its manifest (CP4) — a UUID-keyed record in the state
+# dir; the latest manifest per agent is the active one, and
+# issuance is an operator act, receipted like every act.
+#
+# Encapsulation is the law, enforced here, not described
+# (CP5, the founder's terms): a capability invoked by an
+# agent can execute multiple actions, but the agent cannot
+# execute the sub actions from the parent invocation
+# individually. Sub-acts are receipted as children of the
+# invocation (CP6) — acts of the capability, never of the
+# agent — and execute under the capability's class, never
+# the agent's (CP7): a capability's effective class is the
+# max of its declared class and its parts' classes, computed
+# at registration and stated on the record. A widget's own
+# class defaults to clean; a declaration may mark it gated.
+
+CAPABILITY_CLASSES = ("clean", "gated")
+_CLASS_RANK = {"clean": 0, "gated": 1}
+
+_UUID_SHAPE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}"
+    r"-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+
+def widget_class(entry):
+    """One widget declaration's approval class (§12 CP7):
+    clean unless the declaration marks it gated (the shape
+    pass in widget_report has already refused any other
+    value)."""
+    cls = entry.get("approvalClass")
+    return cls if cls in CAPABILITY_CLASSES else "clean"
+
+
+def capability_report(entries, widget_decls):
+    """Read one owner's capability declarations into
+    (records, problems) — the widget_report discipline: a
+    malformed declaration is a stated problem, never a
+    refusal of the surface and never a registered
+    capability. widget_decls is the same owner's shape-passed
+    widget set: a capability composes ONLY its own owner's
+    widgets, and an action naming a widget the owner does
+    not declare unseals the composition — the capability is
+    not registered (CP1: sealed means whole)."""
+    records, problems = [], []
+    if entries is None:
+        return records, problems
+    if not isinstance(entries, list):
+        return records, ["agentCapabilities is not a list — "
+                         "the declared capabilities could "
+                         "not be read"]
+    by_id = {}
+    for decl in widget_decls or []:
+        by_id[decl["id"]] = decl
+    seen_ids, seen_names = set(), set()
+    for idx, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            problems.append("capability entry %d is not an "
+                            "object — not registered" % (idx + 1))
+            continue
+        cid = entry.get("capabilityId")
+        if not isinstance(cid, str) or not _UUID_SHAPE.match(cid):
+            problems.append(
+                "capability entry #%d lacks a UUID-shaped "
+                "capabilityId — not registered (CP2: the id "
+                "is authored into the declaration, "
+                "PROVISIONAL under K1)" % (idx + 1))
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or not _SLUG.match(name):
+            problems.append("capability %s lacks a slug name "
+                            "— not registered" % cid)
+            continue
+        if cid in seen_ids:
+            problems.append("capabilityId %s is declared "
+                            "twice by this owner — the second "
+                            "is not registered" % cid)
+            continue
+        if name in seen_names:
+            problems.append("capability name %r is declared "
+                            "twice by this owner — the second "
+                            "is not registered" % name)
+            continue
+        missing = [f for f in ("title", "detail")
+                   if not isinstance(entry.get(f), str)
+                   or not entry.get(f)]
+        if missing:
+            problems.append(
+                "capability %r lacks %s — a capability "
+                "carries the widget face grammar (title / "
+                "detail); not registered"
+                % (name, ", ".join(missing)))
+            continue
+        declared = entry.get("approvalClass", "clean")
+        if declared not in CAPABILITY_CLASSES:
+            problems.append(
+                "capability %r declares approvalClass %r — "
+                "the classes are clean and gated; not "
+                "registered" % (name, declared))
+            continue
+        actions = entry.get("actions")
+        if not isinstance(actions, list) or not actions \
+                or not all(isinstance(a, str) for a in actions):
+            problems.append(
+                "capability %r declares no actions — a "
+                "capability is a composition; not registered"
+                % name)
+            continue
+        if len(set(actions)) != len(actions):
+            problems.append(
+                "capability %r names a widget twice in its "
+                "actions — not registered" % name)
+            continue
+        dangling = [a for a in actions if a not in by_id]
+        if dangling:
+            problems.append(
+                "capability %r composes widget(s) %s, which "
+                "its owner does not declare — a capability "
+                "composes only its own owner's widgets, and "
+                "sealed means whole; not registered"
+                % (name, ", ".join(dangling)))
+            continue
+        parts = [{"id": a, "form": widget_form(by_id[a]),
+                  "approvalClass": widget_class(by_id[a])}
+                 for a in actions]
+        effective = declared
+        for part in parts:
+            if _CLASS_RANK[part["approvalClass"]] \
+                    > _CLASS_RANK[effective]:
+                effective = part["approvalClass"]
+        seen_ids.add(cid)
+        seen_names.add(name)
+        records.append({
+            "capabilityId": cid, "name": name,
+            "title": entry["title"], "detail": entry["detail"],
+            "approvalClass": declared,
+            "effectiveClass": effective,
+            "classRaised": effective != declared,
+            "actions": parts, "provisional": True,
+            "_entries": {a: by_id[a] for a in actions},
+        })
+    return records, problems
+
+
+def own_capabilities():
+    """The container's OWN capability declarations:
+    capabilities.json at the tree root (the widgets.json
+    precedent). An unreadable file degrades to no fleet
+    capabilities, stated by the registry's callers, never a
+    crash."""
+    data = _read_json(os.path.join(plugin_dir(),
+                                   "capabilities.json"))
+    if isinstance(data, dict) \
+            and isinstance(data.get("capabilities"), list):
+        return data["capabilities"]
+    return []
+
+
+def capability_registry():
+    """(records, problems): the registry as it stands —
+    this tree's own capabilities first, then each admitted
+    surface's container.agentCapabilities in discovery
+    order. Each record gains its owner (panel id), its
+    surface, and its declaring tree (the base its file-form
+    actions resolve against). A capabilityId already
+    registered by an earlier owner is a stated problem and
+    the later declaration is not registered: the registry
+    holds one record per id, because a manifest names ids
+    (CP3)."""
+    records, problems = [], []
+    seen = {}
+
+    def take(owner_records, owner_problems, panel_id, surface,
+             base):
+        problems.extend(owner_problems)
+        for rec in owner_records:
+            cid = rec["capabilityId"]
+            if cid in seen:
+                problems.append(
+                    "capabilityId %s is already registered "
+                    "by %s — %s's declaration is not "
+                    "registered" % (cid, seen[cid], panel_id))
+                continue
+            seen[cid] = panel_id
+            rec = dict(rec)
+            rec["owner"] = panel_id
+            rec["surface"] = surface
+            rec["_base"] = base
+            records.append(rec)
+
+    own_decls, own_widget_problems = widget_report(own_widgets())
+    own_records, own_problems = capability_report(
+        own_capabilities(), own_decls)
+    take(own_records, own_widget_problems + own_problems,
+         PLUGIN_ID, SURFACE, plugin_dir())
+    admitted, _others = discover()
+    for reg in admitted:
+        section = reg["container"]
+        decls, wproblems = widget_report(section.get("widgets"))
+        recs, cproblems = capability_report(
+            section.get("agentCapabilities"), decls)
+        take(recs, wproblems + cproblems, reg["_panelId"],
+             reg["surface"], reg["_root"])
+    return records, problems
+
+
+def find_capability(capability_id, records=None):
+    if records is None:
+        records, _problems = capability_registry()
+    for rec in records:
+        if rec["capabilityId"] == capability_id:
+            return rec
+    return None
+
+
+def agent_view(record):
+    """The agent-facing projection of one capability record:
+    the id it invokes by, the face an approval prompt shows,
+    and the effective class. The composition NEVER crosses
+    to the agent (CP5) — no action ids, no widget names."""
+    return {"capabilityId": record["capabilityId"],
+            "name": record["name"],
+            "title": record["title"],
+            "detail": record["detail"],
+            "effectiveClass": record["effectiveClass"],
+            "owner": record["owner"],
+            "provisional": True}
+
+
+# ----------------------------------------------------------------
+# Manifests (CP4). The store is the state dir's
+# manifests.json: {"manifests": [ {manifestId, agent,
+# capabilities, issuedAt, status, note} ]}. The latest
+# manifest per agent is the active one; issuing a new one
+# supersedes the agent's prior active manifest in place.
+# The file is operator-written state — resolution below
+# trusts nothing in it beyond the agent's name: every grant
+# is checked against the registry at invocation time, so a
+# hand-edited grant of an unregistered id refuses at
+# resolution (CP8), it does not widen.
+
+def manifests_path():
+    return os.path.join(state_dir(), "manifests.json")
+
+
+def load_manifests():
+    data = _read_json(manifests_path())
+    if isinstance(data, dict) \
+            and isinstance(data.get("manifests"), list):
+        return [m for m in data["manifests"]
+                if isinstance(m, dict)]
+    return []
+
+
+def _save_manifests(manifests):
+    os.makedirs(state_dir(), exist_ok=True)
+    with open(manifests_path(), "w", encoding="utf-8") as fh:
+        json.dump({"manifests": manifests}, fh, indent=1)
+        fh.write("\n")
+
+
+def active_manifest(agent):
+    """The agent's active manifest record, or None. The
+    LAST active record for the agent in the store wins —
+    issuance appends, so the store's order is the history."""
+    found = None
+    for man in load_manifests():
+        if man.get("agent") == agent \
+                and man.get("status") == "active":
+            found = man
+    return found
+
+
+def issue_manifest(agent, capability_ids, note=None):
+    """Issue (or re-issue) an agent's manifest — an OPERATOR
+    act. Every named id must be in the registry as it
+    stands: an unknown id refuses the whole issuance and
+    nothing is written (a manifest can only grant what the
+    registry holds, CP8). Receipted in the record log.
+    Returns the manifest record."""
+    records, _problems = capability_registry()
+    known = {r["capabilityId"] for r in records}
+    unknown = [c for c in capability_ids if c not in known]
+    if unknown:
+        raise ValueError(
+            "capability id(s) not in the registry: %s — a "
+            "manifest can only grant what the registry holds"
+            % ", ".join(unknown))
+    manifests = load_manifests()
+    for man in manifests:
+        if man.get("agent") == agent \
+                and man.get("status") == "active":
+            man["status"] = "superseded"
+    manifest = {"manifestId": mint_record_id(), "agent": agent,
+                "capabilities": list(capability_ids),
+                "issuedAt": now_iso(), "status": "active",
+                "provisional": True}
+    if note:
+        manifest["note"] = note
+    manifests.append(manifest)
+    _save_manifests(manifests)
+    append_record(
+        "capability-manifest",
+        "manifest issued to %s: %d capabilit%s granted "
+        "(manifest %s)"
+        % (agent, len(capability_ids),
+           "y" if len(capability_ids) == 1 else "ies",
+           manifest["manifestId"]),
+        body={"manifestId": manifest["manifestId"],
+              "agent": agent,
+              "capabilities": list(capability_ids)})
+    return manifest
+
+
+def agent_grants(agent):
+    """(manifest, granted records, dangling ids) for one
+    agent: its active manifest resolved against the
+    registry as it stands. A granted id the registry no
+    longer holds is dangling — stated, never resolved
+    (CP8)."""
+    manifest = active_manifest(agent)
+    if manifest is None:
+        return None, [], []
+    records, _problems = capability_registry()
+    by_id = {r["capabilityId"]: r for r in records}
+    granted, dangling = [], []
+    for cid in manifest.get("capabilities") or []:
+        if cid in by_id:
+            granted.append(by_id[cid])
+        else:
+            dangling.append(cid)
+    return manifest, granted, dangling
+
+
+# ----------------------------------------------------------------
+# Invocation (CP5–CP7). Resolution happens HERE, at every
+# invocation, against the registry as it stands — the
+# manifest is checked, not interpreted (CP3).
+
+def _capability_ctx():
+    """The probe's widget context, gathered the same way
+    bin/container-probe gathers it — invocation resolves
+    readings through the existing probe/state paths only
+    (W4's discipline, one lane over)."""
+    data = load_instances()
+    records = read_records()
+    return {"fleetRows": fleet_view(),
+            "fleetIndexOk": bool(fleet_index()),
+            "instancesData": data,
+            "records": records,
+            "recordsOk": os.path.isfile(records_path())}
+
+
+def _instantiate_file_widget(path, readings):
+    """Instantiate one file-form widget in the QML rig
+    harness (the v0.4.0 loader harness) and read its face.
+    Returns (face, note): face {title, detail} when the
+    file loaded, else None with the reason stated — the
+    face is never fabricated. The rig is discovered the
+    way the suite discovers it (QML_RIG_DIR, else the
+    qml-rig beside this tree's parent)."""
+    rig = os.environ.get("QML_RIG_DIR") or os.path.join(
+        os.path.dirname(plugin_dir()), "qml-rig")
+    py = os.path.join(rig, "venv", "bin", "python")
+    harness = os.path.join(plugin_dir(), "tests",
+                           "widget_harness.py")
+    if not os.path.isfile(py) or not os.path.isfile(harness):
+        return None, "the QML rig is not beside this tree " \
+                     "— the file was not instantiated"
+    center = {"opened": True, "readings": readings}
+    try:
+        proc = subprocess.run(
+            [py, harness, path, "--center", json.dumps(center)],
+            capture_output=True, text=True, timeout=90)
+        verdict = json.loads(
+            proc.stdout.strip().splitlines()[-1])
+    except (OSError, ValueError, IndexError,
+            subprocess.SubprocessError) as exc:
+        return None, "the loader harness did not answer: %s" \
+            % exc
+    if verdict.get("harnessError"):
+        return None, "the loader harness failed: %s" \
+            % verdict["harnessError"]
+    if not verdict.get("loaded"):
+        return None, "the file did not load: %s" \
+            % (verdict.get("errorText") or "no face")
+    return {"title": verdict.get("faceTitle"),
+            "detail": verdict.get("faceDetail")}, ""
+
+
+def _capability_refusal(invocation_id, agent, reason, body):
+    """Write one refusal receipt and return the refusal
+    object. Refusals are receipted like every act in this
+    host — a refused attempt is part of the record, with
+    its reason named on it (CP5/CP8)."""
+    full = {"invocationId": invocation_id, "agent": agent,
+            "reason": reason}
+    full.update(body)
+    record = append_record("capability-refused",
+                           "capability refusal: %s" % reason,
+                           session_uuid=invocation_id, body=full)
+    return {"refused": True, "reason": reason,
+            "invocationId": invocation_id, "agent": agent,
+            "receiptId": record["id"]}
+
+
+def invoke_capability(capability_id, agent, human_present=False):
+    """Resolve and execute one capability invocation.
+
+    Resolution order (each refusal receipted, reason
+    named): the id must be in the registry; the agent must
+    hold an active manifest; the manifest must grant the
+    id; a gated capability must be invoked human-present.
+    Execution composes the widgets in declaration order
+    under ONE invocation record; each sub-act is receipted
+    as a child of the invocation (parentId the invocation
+    id), an act of the capability — the child receipts
+    carry no agent attribution (CP6). The returned result
+    is the AGENT's view: each sub-act's form, grade and
+    text under the invocation, never a sub-act's address
+    (CP5)."""
+    invocation_id = mint_record_id()
+    records, _problems = capability_registry()
+    record = find_capability(capability_id, records)
+    manifest = active_manifest(agent)
+    granted_ids = (manifest or {}).get("capabilities") or []
+    if record is None:
+        if capability_id in granted_ids:
+            reason = "capability %s is granted to %s but is " \
+                     "not in the registry — refused at " \
+                     "resolution (a manifest can only grant " \
+                     "what the registry holds)" \
+                     % (capability_id, agent)
+        else:
+            reason = "capability %s is not in the registry" \
+                % capability_id
+        return _capability_refusal(
+            invocation_id, agent, reason,
+            {"capabilityId": capability_id, "kind": "invoke"})
+    if manifest is None:
+        return _capability_refusal(
+            invocation_id, agent,
+            "agent %s holds no manifest — the manifest is "
+            "the agent's entire authority for this lane"
+            % agent,
+            {"capabilityId": capability_id, "kind": "invoke"})
+    if capability_id not in granted_ids:
+        return _capability_refusal(
+            invocation_id, agent,
+            "capability %s is not granted to %s by its "
+            "manifest" % (capability_id, agent),
+            {"capabilityId": capability_id, "kind": "invoke"})
+    if record["effectiveClass"] == "gated" and not human_present:
+        return _capability_refusal(
+            invocation_id, agent,
+            "capability %r is gated — a gated invocation "
+            "requires a human present" % record["name"],
+            {"capabilityId": capability_id, "kind": "invoke",
+             "effectiveClass": "gated"})
+    ctx = _capability_ctx()
+    entries = record["_entries"]
+    # Readings first (declaration order among themselves):
+    # a file widget in the composition consumes the
+    # capability's readings through center.readings, so the
+    # map must be whole before any file is instantiated.
+    readings = {}
+    for part in record["actions"]:
+        if part["form"] == "reading":
+            readings[part["id"]] = resolve_widget(
+                entries[part["id"]], ctx)
+    parent = append_record(
+        "capability-invoke",
+        "%s invoked %s (%s)"
+        % (agent, record["name"], capability_id),
+        session_uuid=invocation_id,
+        body={"invocationId": invocation_id,
+              "capabilityId": capability_id,
+              "name": record["name"], "owner": record["owner"],
+              "agent": agent,
+              "effectiveClass": record["effectiveClass"],
+              "humanPresent": bool(human_present),
+              "actions": [p["id"] for p in record["actions"]]})
+    children, agent_children = [], []
+    for part in record["actions"]:
+        wid = part["id"]
+        if part["form"] == "reading":
+            reading = readings[wid]
+            child_body = {
+                "invocationId": invocation_id,
+                "parentId": invocation_id,
+                "capabilityId": capability_id,
+                "widgetId": wid, "form": "reading",
+                "grade": reading["grade"],
+                "text": reading["text"]}
+            summary = "%s · %s — %s" % (
+                record["name"], wid, reading["text"])
+        else:
+            rows, _probs = file_widget_rows(
+                [entries[wid]], record["_base"],
+                record["owner"])
+            row = rows[0]
+            child_body = {
+                "invocationId": invocation_id,
+                "parentId": invocation_id,
+                "capabilityId": capability_id,
+                "widgetId": wid, "form": "file",
+                "file": row["file"]}
+            if row["missing"]:
+                child_body.update({
+                    "grade": "absent",
+                    "text": "the widget file is not in its "
+                            "tree"})
+                summary = "%s · %s — not recorded" % (
+                    record["name"], wid)
+            else:
+                face, note = _instantiate_file_widget(
+                    row["path"], readings)
+                if face is None:
+                    child_body.update({"grade": "unknown",
+                                       "text": note})
+                    summary = "%s · %s — unknown" % (
+                        record["name"], wid)
+                else:
+                    child_body.update({
+                        "grade": "ok", "face": face,
+                        "text": face.get("title") or ""})
+                    summary = "%s · %s — %s" % (
+                        record["name"], wid,
+                        face.get("title") or "")
+        child = append_record("capability-act", summary,
+                              session_uuid=invocation_id,
+                              body=child_body)
+        children.append(child)
+        agent_children.append({
+            "form": child_body["form"],
+            "grade": child_body["grade"],
+            "text": child_body["text"]})
+    return {"invoked": True, "invocationId": invocation_id,
+            "capabilityId": capability_id,
+            "name": record["name"], "agent": agent,
+            "effectiveClass": record["effectiveClass"],
+            "humanPresent": bool(human_present),
+            "children": agent_children,
+            "receiptId": parent["id"]}
+
+
+def invoke_widget_direct(widget_id, agent):
+    """The encapsulation refusal (CP5). A widget is never
+    an invocable address: composed in a capability, it is
+    sealed inside it; uncomposed, it is a strip reading,
+    not an invocable unit; undeclared, it does not exist.
+    Every attempt is refused and receipted, the reason
+    named. When the agent holds the sealing capability the
+    reason names it — that is the bypass attempt the law
+    exists to refuse."""
+    invocation_id = mint_record_id()
+    records, _problems = capability_registry()
+    sealing = [r for r in records
+               if any(p["id"] == widget_id
+                      for p in r["actions"])]
+    manifest = active_manifest(agent)
+    granted_ids = set((manifest or {}).get("capabilities")
+                      or [])
+    held = [r for r in sealing
+            if r["capabilityId"] in granted_ids]
+    body = {"kind": "direct-widget", "widgetId": widget_id}
+    if held:
+        rec = held[0]
+        body["capabilityId"] = rec["capabilityId"]
+        return _capability_refusal(
+            invocation_id, agent,
+            "widget %r is sealed inside capability %r "
+            "(%s), which %s holds — a widget is not "
+            "addressable outside its capability; invoke "
+            "the capability"
+            % (widget_id, rec["name"], rec["capabilityId"],
+               agent), body)
+    if sealing:
+        return _capability_refusal(
+            invocation_id, agent,
+            "widget %r is sealed inside a capability — a "
+            "widget is not addressable outside its "
+            "capability; invoke a capability" % widget_id,
+            body)
+    declared = False
+    own_decls, _p = widget_report(own_widgets())
+    if any(d["id"] == widget_id for d in own_decls):
+        declared = True
+    if not declared:
+        admitted, _others = discover()
+        for reg in admitted:
+            decls, _p = widget_report(
+                reg["container"].get("widgets"))
+            if any(d["id"] == widget_id for d in decls):
+                declared = True
+                break
+    if declared:
+        return _capability_refusal(
+            invocation_id, agent,
+            "widget %r is a strip reading, not an invocable "
+            "unit — agents invoke capabilities, never "
+            "widgets" % widget_id, body)
+    return _capability_refusal(
+        invocation_id, agent,
+        "no widget %r is declared in any registered set"
+        % widget_id, body)

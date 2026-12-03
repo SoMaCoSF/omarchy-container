@@ -1435,5 +1435,391 @@ class ContainerCase(unittest.TestCase):
                                                    close_c))
 
 
+    # ---- capabilities (§12, v0.5.0 — CP1–CP10) ----
+
+    CAP_ROOM = "11111111-1111-8111-8111-111111111111"
+    CAP_MIXED = "22222222-2222-8222-8222-222222222222"
+    CAP_CARD = "33333333-3333-8333-8333-333333333333"
+    CAP_UNSEALED = "44444444-4444-8444-8444-444444444444"
+    CAP_TAMPER = "99999999-9999-8999-8999-999999999999"
+
+    def _agentbox(self):
+        """A fixture surface declaring widgets of every
+        shape the capability form composes — a clean
+        reading, a gated reading, a file widget — and
+        capabilities over them, one of them unsealed."""
+        root = plugin(self.plugins, "somacomarchy.agentbox",
+                      "somacomarchy.agentbox", {
+                          "surface": "agentbox",
+                          "displayName": "Agentbox",
+                          "adapter": "bin/agentbox-context",
+                          "modes": ["plain"],
+                          "threadKey": "agentbox",
+                          "proposalKinds": [],
+                          "container": {
+                              "content": "Content.qml",
+                              "capabilities": [],
+                              "artifacts": [], "keys": [],
+                              "widgets": [
+                                  {"id": "ping", "type": "count",
+                                   "source":
+                                       "instances:conversation",
+                                   "gloss": "conversations "
+                                            "open"},
+                                  {"id": "verdict-gated",
+                                   "type": "state",
+                                   "source": "state:preflight/"
+                                             "last-run.json:"
+                                             "verdict",
+                                   "gloss": "the verdict",
+                                   "approvalClass": "gated"},
+                                  {"id": "card",
+                                   "file": "widgets/card.qml"}],
+                              "agentCapabilities": [
+                                  {"capabilityId": self.CAP_ROOM,
+                                   "name": "read-the-room",
+                                   "title": "Read the room",
+                                   "detail": "How many "
+                                             "conversations "
+                                             "are open",
+                                   "approvalClass": "clean",
+                                   "actions": ["ping"]},
+                                  {"capabilityId": self.CAP_MIXED,
+                                   "name": "mixed-bag",
+                                   "title": "Mixed bag",
+                                   "detail": "The room and "
+                                             "the verdict",
+                                   "approvalClass": "clean",
+                                   "actions": ["ping",
+                                               "verdict-gated"]},
+                                  {"capabilityId": self.CAP_CARD,
+                                   "name": "the-card",
+                                   "title": "The card",
+                                   "detail": "One file widget",
+                                   "actions": ["card"]},
+                                  {"capabilityId":
+                                       self.CAP_UNSEALED,
+                                   "name": "unsealed",
+                                   "title": "Unsealed",
+                                   "detail": "Composes a "
+                                             "widget its "
+                                             "owner does "
+                                             "not declare",
+                                   "actions": ["ping",
+                                               "ghost"]}]}})
+        write(os.path.join(root, "widgets", "card.qml"),
+              "import QtQuick\n"
+              "Item {\n"
+              "  readonly property string title: \"Card\"\n"
+              "  readonly property string detail: "
+              "\"a fixture card\"\n"
+              "}\n")
+        return root
+
+    def _records(self):
+        path = os.path.join(self.state, "records.jsonl")
+        if not os.path.isfile(path):
+            return []
+        with open(path, encoding="utf-8") as fh:
+            return [json.loads(line) for line in fh
+                    if line.strip()]
+
+    def _issue(self, agent, *cap_ids):
+        return self.verb_json(
+            "container-capability", "issue", "--agent", agent,
+            "--capabilities", ",".join(cap_ids))
+
+    def test_capability_registry_and_class_max(self):
+        self._agentbox()
+        out = self.verb_json("container-capability", "list")
+        by_name = {c["name"]: c
+                   for c in out["capabilities"]}
+        # The shipped fleet capability registers beside the
+        # fixture surface's.
+        self.assertIn("fleet-overview", by_name)
+        self.assertEqual(by_name["fleet-overview"]
+                         ["effectiveClass"], "clean")
+        room = by_name["read-the-room"]
+        self.assertEqual(room["effectiveClass"], "clean")
+        self.assertFalse(room["classRaised"])
+        # The class-max rule (CP7): a gated widget inside a
+        # capability declared clean makes the CAPABILITY
+        # gated, computed at registration, stated on the
+        # record.
+        mixed = by_name["mixed-bag"]
+        self.assertEqual(mixed["approvalClass"], "clean")
+        self.assertEqual(mixed["effectiveClass"], "gated")
+        self.assertTrue(mixed["classRaised"])
+        parts = {p["id"]: p for p in mixed["actions"]}
+        self.assertEqual(parts["verdict-gated"]
+                         ["approvalClass"], "gated")
+        # Both widget forms compose (CP1).
+        card = by_name["the-card"]
+        self.assertEqual(card["actions"][0]["form"], "file")
+        # Unsealed means unregistered, with the reason
+        # stated (CP1).
+        self.assertNotIn("unsealed", by_name)
+        problems = "\n".join(out["problems"])
+        self.assertIn("unsealed", problems)
+        self.assertIn("ghost", problems)
+
+    def test_capability_agent_view_hides_composition(self):
+        self._agentbox()
+        self._issue("agent-1", self.CAP_ROOM)
+        out = self.verb_json("container-capability",
+                             "manifest", "--agent", "agent-1")
+        self.assertEqual(len(out["grants"]), 1)
+        grant = out["grants"][0]
+        self.assertEqual(grant["capabilityId"], self.CAP_ROOM)
+        self.assertEqual(grant["title"], "Read the room")
+        # CP5: the composition never crosses to the agent.
+        self.assertNotIn("actions", grant)
+        self.assertEqual(out["dangling"], [])
+
+    def test_encapsulation_direct_widget_refused(self):
+        # THE headline (CP5): an agent holding a capability
+        # cannot invoke one of its composed widgets
+        # directly — the widget is not addressable outside
+        # its capability — while invoking the capability
+        # executes the widget as a child of the invocation.
+        self._agentbox()
+        self._write_preflight_run()
+        self.admit("conversation")
+        self._issue("agent-1", self.CAP_MIXED)
+        proc = self.run_verb("container-capability",
+                             "invoke-widget", "verdict-gated",
+                             "--agent", "agent-1", expect=1)
+        refusal = json.loads(proc.stdout)
+        self.assertTrue(refusal["refused"])
+        self.assertIn("sealed inside capability",
+                      refusal["reason"])
+        self.assertIn("mixed-bag", refusal["reason"])
+        # The same agent invoking the capability executes
+        # both widgets — under the invocation, not under
+        # the agent.
+        out = self.verb_json("container-capability", "invoke",
+                             self.CAP_MIXED, "--agent",
+                             "agent-1", "--human-present")
+        self.assertTrue(out["invoked"])
+        self.assertEqual(len(out["children"]), 2)
+        # The agent's view of the children carries no
+        # sub-act address (CP5).
+        for child in out["children"]:
+            self.assertNotIn("widgetId", child)
+            self.assertNotIn("id", child)
+        records = self._records()
+        parents = [r for r in records
+                   if r["act"] == "capability-invoke"
+                   and r["body"].get("invocationId")
+                   == out["invocationId"]]
+        self.assertEqual(len(parents), 1)
+        children = [r for r in records
+                    if r["act"] == "capability-act"
+                    and r["body"].get("parentId")
+                    == out["invocationId"]]
+        self.assertEqual(len(children), 2)
+        by_widget = {r["body"]["widgetId"]: r
+                     for r in children}
+        # The readings really resolved: one conversation
+        # instance is open; the verdict file was written.
+        self.assertEqual(by_widget["ping"]["body"]["text"],
+                         "1")
+        self.assertEqual(by_widget["verdict-gated"]
+                         ["body"]["grade"], "ok")
+        # Sub-acts are acts of the capability, never of the
+        # agent (CP6): no child receipt attributes itself
+        # to the agent.
+        for child in children:
+            self.assertNotIn("agent", child["body"])
+            self.assertEqual(child["body"]["capabilityId"],
+                             self.CAP_MIXED)
+        # The refusal was receipted too.
+        refusals = [r for r in records
+                    if r["act"] == "capability-refused"
+                    and r["body"].get("kind")
+                    == "direct-widget"]
+        self.assertEqual(len(refusals), 1)
+        # And the whole invocation reads back as one
+        # timeline (CP6).
+        timeline = self.verb_json("container-state",
+                                  "session",
+                                  out["invocationId"])
+        acts = [e["act"] for e in timeline["events"]]
+        self.assertEqual(acts, ["capability-invoke",
+                                "capability-act",
+                                "capability-act"])
+
+    def test_capability_grants_enforced(self):
+        self._agentbox()
+        # An agent whose manifest grants a DIFFERENT
+        # capability is refused this one.
+        self._issue("agent-2", self.CAP_ROOM)
+        proc = self.run_verb("container-capability", "invoke",
+                             self.CAP_MIXED, "--agent",
+                             "agent-2", "--human-present",
+                             expect=1)
+        refusal = json.loads(proc.stdout)
+        self.assertTrue(refusal["refused"])
+        self.assertIn("not granted", refusal["reason"])
+        # An agent with no manifest at all is refused.
+        proc = self.run_verb("container-capability", "invoke",
+                             self.CAP_ROOM, "--agent",
+                             "agent-3", expect=1)
+        refusal = json.loads(proc.stdout)
+        self.assertIn("holds no manifest", refusal["reason"])
+        # An unknown capability id is refused at
+        # resolution.
+        proc = self.run_verb("container-capability", "invoke",
+                             self.CAP_TAMPER, "--agent",
+                             "agent-2", expect=1)
+        refusal = json.loads(proc.stdout)
+        self.assertIn("not in the registry",
+                      refusal["reason"])
+
+    def test_capability_gated_needs_human_present(self):
+        self._agentbox()
+        self._issue("agent-1", self.CAP_MIXED)
+        proc = self.run_verb("container-capability", "invoke",
+                             self.CAP_MIXED, "--agent",
+                             "agent-1", expect=1)
+        refusal = json.loads(proc.stdout)
+        self.assertTrue(refusal["refused"])
+        self.assertIn("gated", refusal["reason"])
+        self.assertIn("human present", refusal["reason"])
+        out = self.verb_json("container-capability", "invoke",
+                             self.CAP_MIXED, "--agent",
+                             "agent-1", "--human-present")
+        self.assertTrue(out["invoked"])
+        self.assertEqual(out["effectiveClass"], "gated")
+        self.assertTrue(out["humanPresent"])
+
+    def test_manifest_tamper_refuses_at_resolution(self):
+        # CP8: a hand-edited manifest granting an id the
+        # registry does not hold refuses at resolution —
+        # the grant does not widen by being written down.
+        self._agentbox()
+        store = {"manifests": [{
+            "manifestId": "55555555-5555-8555-8555-"
+                          "555555555555",
+            "agent": "mallory", "capabilities":
+                [self.CAP_TAMPER],
+            "issuedAt": "2026-12-03T00:00:00-08:00",
+            "status": "active", "provisional": True}]}
+        write(os.path.join(self.state, "manifests.json"),
+              json.dumps(store))
+        out = self.verb_json("container-capability",
+                             "manifest", "--agent", "mallory")
+        self.assertEqual(out["dangling"], [self.CAP_TAMPER])
+        proc = self.run_verb("container-capability", "invoke",
+                             self.CAP_TAMPER, "--agent",
+                             "mallory", expect=1)
+        refusal = json.loads(proc.stdout)
+        self.assertTrue(refusal["refused"])
+        self.assertIn("not in the registry",
+                      refusal["reason"])
+        self.assertIn("refused at resolution",
+                      refusal["reason"])
+        # Issuance itself refuses an unknown id, whole.
+        proc = self.run_verb("container-capability", "issue",
+                             "--agent", "agent-9",
+                             "--capabilities", self.CAP_TAMPER,
+                             expect=1)
+        self.assertIn("not in the registry",
+                      json.loads(proc.stdout)["error"])
+
+    def test_direct_widget_uncomposed_and_unknown(self):
+        self._agentbox()
+        self._issue("agent-1", self.CAP_ROOM)
+        # Declared but composed nowhere: a strip reading,
+        # not an invocable unit.
+        proc = self.run_verb("container-capability",
+                             "invoke-widget", "sessions",
+                             "--agent", "agent-1", expect=1)
+        refusal = json.loads(proc.stdout)
+        self.assertIn("not an invocable unit",
+                      refusal["reason"])
+        # Undeclared anywhere.
+        proc = self.run_verb("container-capability",
+                             "invoke-widget", "nope",
+                             "--agent", "agent-1", expect=1)
+        refusal = json.loads(proc.stdout)
+        self.assertIn("no widget", refusal["reason"])
+        # A composed widget named by an agent that does NOT
+        # hold the sealing capability: still refused, and
+        # the reason does not hand it the capability's name.
+        self._issue("agent-4", self.CAP_CARD)
+        proc = self.run_verb("container-capability",
+                             "invoke-widget", "ping",
+                             "--agent", "agent-4", expect=1)
+        refusal = json.loads(proc.stdout)
+        self.assertIn("sealed inside a capability",
+                      refusal["reason"])
+        self.assertNotIn("read-the-room", refusal["reason"])
+
+    def test_capability_file_widget_executes(self):
+        self._agentbox()
+        self._issue("agent-1", self.CAP_CARD)
+        out = self.verb_json("container-capability", "invoke",
+                             self.CAP_CARD, "--agent",
+                             "agent-1")
+        self.assertTrue(out["invoked"])
+        self.assertEqual(len(out["children"]), 1)
+        self.assertEqual(out["children"][0]["form"], "file")
+        records = self._records()
+        children = [r for r in records
+                    if r["act"] == "capability-act"
+                    and r["body"].get("parentId")
+                    == out["invocationId"]]
+        self.assertEqual(len(children), 1)
+        body = children[0]["body"]
+        self.assertEqual(body["widgetId"], "card")
+        self.assertEqual(body["file"], "widgets/card.qml")
+        # Where the rig is beside the tree the file is
+        # really instantiated and its face receipted; in a
+        # bare clone the child states the rig's absence
+        # instead — never a fabricated face.
+        if "face" in body:
+            self.assertEqual(body["face"]["title"], "Card")
+            self.assertEqual(body["grade"], "ok")
+        else:
+            self.assertEqual(body["grade"], "unknown")
+            self.assertIn("rig", body["text"])
+
+    def test_capability_admissibility_shape(self):
+        # A non-list agentCapabilities is an admissibility
+        # failure, like widgets; entry shape is not.
+        plugin(self.plugins, "somacomarchy.badcaps",
+               "somacomarchy.badcaps", {
+                   "surface": "badcaps",
+                   "displayName": "Badcaps",
+                   "container": {"content": "Content.qml",
+                                 "capabilities": [],
+                                 "agentCapabilities":
+                                     {"nope": 1}}})
+        probe = self.verb_json("container-probe")
+        others = {o["panelId"]: o
+                  for o in probe["notAdmitted"]}
+        self.assertIn("somacomarchy.badcaps", others)
+        self.assertIn("agentCapabilities",
+                      others["somacomarchy.badcaps"]["reason"])
+
+    def test_shipped_capabilities_register(self):
+        # The shipped registry's own cooking: this tree's
+        # capabilities.json composes only widgets this
+        # tree's widgets.json declares, ids UUID-shaped,
+        # and the fleet capability's class computes clean.
+        lib = self._lib()
+        decls, problems = lib.widget_report(lib.own_widgets())
+        self.assertEqual(problems, [])
+        records, problems = lib.capability_report(
+            lib.own_capabilities(), decls)
+        self.assertEqual(problems, [])
+        self.assertTrue(records)
+        for rec in records:
+            self.assertTrue(lib._UUID_SHAPE.match(
+                rec["capabilityId"]))
+            self.assertEqual(rec["effectiveClass"], "clean")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
