@@ -936,6 +936,16 @@ def session_timeline(session_uuid):
 # read renders its grade's state word, never a fabricated
 # number (W5): the grade rides on the reading's face exactly
 # as it does on a panel row.
+#
+# v0.4.0 adds the FILE form beside the declaration form
+# (W10–W14): an entry {id, file} names one QML file in the
+# declaring tree, written against the harvested contract's
+# portable subset (title/detail/titleClicked + the center
+# object's opened/foreground/accent/fontFamily/textFamily/
+# openUrl — SOM-DOC-11059/11060), hosted by the panel with
+# the container's center superset injected. The probe's part
+# is only the path: resolution against the declaring tree,
+# existence stated, never a silent blank.
 
 WIDGET_TYPES = ("count", "state", "tally", "series")
 
@@ -961,13 +971,45 @@ def own_widgets():
     return []
 
 
+def widget_form(entry):
+    """Which form a widget entry takes (v0.4.0, §11 W10):
+    "file" when the entry carries a `file` key — the
+    single-file QML form of the harvested contract — and
+    "reading" otherwise (the v0.3.0 declaration form)."""
+    if isinstance(entry, dict) and "file" in entry:
+        return "file"
+    return "reading"
+
+
+def _widget_file_problem(entry):
+    """Shape-check one file-form entry's path (W10): the
+    file is a relative path naming a .qml file inside the
+    declaring tree — never absolute, never a `..` escape
+    (the state: source's containment discipline, one door
+    over). Returns a reason string, or "" when the shape
+    holds. Existence is resolution's question."""
+    path = entry.get("file")
+    if not isinstance(path, str) or not path:
+        return "widget %r declares a file that is not a " \
+               "path — not rendered" % (entry.get("id"),)
+    if os.path.isabs(path) or ".." in path.split("/") \
+            or not path.endswith(".qml"):
+        return "widget %r names file %r — a widget file " \
+               "is a relative .qml path inside the " \
+               "declaring tree; not rendered" \
+               % (entry.get("id"), path)
+    return ""
+
+
 def widget_report(entries):
     """Read one declaration set into (declarations, problems)
     — the keymap_report discipline: a well-formed entry is
     {id, type, source, gloss} with id a slug unique in the
     set, type one of WIDGET_TYPES, source and gloss non-empty
-    strings. A malformed entry is a stated problem, never a
-    refusal of the surface and never a rendered widget."""
+    strings — or, since v0.4.0 (W10), a file-form entry
+    {id, file} naming one QML file in the declaring tree.
+    A malformed entry is a stated problem, never a refusal
+    of the surface and never a rendered widget."""
     decls, problems = [], []
     if entries is None:
         return decls, problems
@@ -980,14 +1022,11 @@ def widget_report(entries):
             problems.append("widgets entry %d is not an "
                             "object — not rendered" % (idx + 1))
             continue
-        missing = [f for f in ("id", "type", "source", "gloss")
-                   if not isinstance(entry.get(f), str)
-                   or not entry.get(f)]
-        if missing:
+        if not isinstance(entry.get("id"), str) \
+                or not entry.get("id"):
             problems.append(
-                "widgets entry %s lacks %s — not rendered"
-                % (repr(entry.get("id") or ("#%d" % (idx + 1))),
-                   ", ".join(missing)))
+                "widgets entry #%d lacks id — not rendered"
+                % (idx + 1))
             continue
         if not _SLUG.match(entry["id"]):
             problems.append("widget id %r is not a slug — "
@@ -997,6 +1036,22 @@ def widget_report(entries):
             problems.append("widget id %r is declared twice "
                             "— the second is not rendered"
                             % entry["id"])
+            continue
+        if widget_form(entry) == "file":
+            problem = _widget_file_problem(entry)
+            if problem:
+                problems.append(problem)
+                continue
+            seen.add(entry["id"])
+            decls.append(entry)
+            continue
+        missing = [f for f in ("type", "source", "gloss")
+                   if not isinstance(entry.get(f), str)
+                   or not entry.get(f)]
+        if missing:
+            problems.append(
+                "widgets entry %s lacks %s — not rendered"
+                % (repr(entry.get("id")), ", ".join(missing)))
             continue
         if entry["type"] not in WIDGET_TYPES:
             problems.append(
@@ -1423,8 +1478,69 @@ def resolve_widget(entry, ctx):
 
 def resolve_widgets(entries, ctx):
     """(readings, problems) for one declaration set: the
-    widget_report shape pass, then each surviving
+    widget_report shape pass, then each surviving READING
     declaration resolved against ctx (the probe's gathered
-    fleet rows, instance store, and record log)."""
+    fleet rows, instance store, and record log). File-form
+    entries are not readings — file_widget_rows carries
+    them."""
     decls, problems = widget_report(entries)
-    return [resolve_widget(d, ctx) for d in decls], problems
+    return [resolve_widget(d, ctx) for d in decls
+            if widget_form(d) == "reading"], problems
+
+
+def file_widget_rows(decls, base_dir, owner):
+    """(rows, problems) for the file-form declarations in
+    one set (v0.4.0, W10/W13): each file resolves against
+    the declaring tree's root — the artifact door's base
+    rule, the same root the surface's content resolves
+    against; the fleet set resolves against this tree.
+    A row is {id, form, file, path, url, owner, missing}:
+    the panel loads `path` and renders the contract's
+    face; a file that is not in the tree still gets its
+    row (missing) so the chip states the absence on its
+    face, and the absence is a stated problem here too —
+    never a silent blank, never a refused surface."""
+    rows, problems = [], []
+    base = os.path.normpath(base_dir)
+    for entry in decls:
+        if widget_form(entry) != "file":
+            continue
+        path = os.path.normpath(
+            os.path.join(base, entry["file"]))
+        contained = path == base or path.startswith(
+            base + os.sep)
+        exists = contained and os.path.isfile(path)
+        if not contained:
+            problems.append(
+                "widget %r names file %r, which resolves "
+                "outside its tree — the chip states the "
+                "refusal" % (entry["id"], entry["file"]))
+        elif not exists:
+            problems.append(
+                "widget %r names file %r, which is not in "
+                "%s's tree — the chip states the absence"
+                % (entry["id"], entry["file"], owner))
+        rows.append({
+            "id": entry["id"], "form": "file",
+            "file": entry["file"], "path": path,
+            "url": "file://" + path, "owner": owner,
+            "missing": not exists})
+    return rows, problems
+
+
+def widget_file_check(entry, base_dir):
+    """The W8 validator's file-form pass: the entry's path
+    shape holds and the named file exists inside the
+    declaring tree. Returns (ok, reason)."""
+    problem = _widget_file_problem(entry)
+    if problem:
+        return False, problem
+    base = os.path.normpath(base_dir)
+    path = os.path.normpath(os.path.join(base, entry["file"]))
+    if not (path == base or path.startswith(base + os.sep)):
+        return False, "file %r resolves outside the tree" \
+            % entry["file"]
+    if not os.path.isfile(path):
+        return False, "file %r does not exist in the tree" \
+            % entry["file"]
+    return True, ""

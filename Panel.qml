@@ -62,6 +62,22 @@ import qs.Commons
 // TextEdits and a canvas, all selectable or drawn, nothing
 // clipped.
 //
+// v0.4.0 adds the strip's second citizen (§11, W10–W14):
+// the single-file QML widget, hosted beside the readings.
+// A file-form entry in a registration (or in this tree's
+// widgets.json) names one QML file in the declaring tree,
+// written against the harvested contract's portable
+// subset — title / detail / titleClicked() plus the
+// center object's opened, foreground, accent, fontFamily,
+// textFamily, openUrl (SOM-DOC-11059/11060). WidgetFile.qml
+// loads the file's text, injects this panel's center (the
+// portable subset EXACT, plus our additive extensions:
+// surface, sessionUuid, readings — the probe's resolutions
+// by id, grades attached, so a file widget consumes
+// receipted data under the same reading rule), and renders
+// the contract's face in the chip; a broken or
+// nonconforming file renders its error on its own chip.
+//
 // v0.3.2 corrects that geometry claim, on device evidence
 // (OMEN-02, 2026-12-03 ~00:31 PT): the strip as shipped in
 // v0.3.0 carried NO layout constraints, and the header's
@@ -208,6 +224,86 @@ Item {
     if (grade === "ok") return Color.foreground
     if (grade === "stale") return Color.accent
     return Qt.darker(Color.foreground, 1.7)
+  }
+
+  // The strip's file-form widgets (§11 W10): the fleet
+  // files (this tree's widgets.json) first, then the
+  // displayed instance's surface files from its
+  // registration — the same order as the readings.
+  readonly property var stripWidgetFiles: {
+    var out = []
+    var fleet = probe.fleetWidgetFiles || []
+    for (var i = 0; i < fleet.length; i++) out.push(fleet[i])
+    var surf = displayedSurface
+    if (surf && Array.isArray(surf.widgetFiles))
+      for (var j = 0; j < surf.widgetFiles.length; j++)
+        out.push(surf.widgetFiles[j])
+    return out
+  }
+
+  // The readings by id, for the center superset (W12):
+  // a file widget consumes the strip's receipted data
+  // through center.readings, each reading whole — value
+  // and grade together, never the value alone.
+  readonly property var widgetReadings: {
+    var map = {}
+    for (var i = 0; i < stripWidgets.length; i++)
+      map[stripWidgets[i].id] = stripWidgets[i]
+    return map
+  }
+
+  // THE CENTER (W11/W12) — the object a hosted widget
+  // file reads as the bare identifier `center`.
+  //
+  // The PORTABLE SUBSET is exact — same names, same
+  // meanings as both upstream hosts (SOM-DOC-11060):
+  //   opened      the host surface is up and looking
+  //               (here: this container's window is
+  //               visible; the desk host's meaning is an
+  //               uncovered workspace, the center host's
+  //               an open panel — the discipline is one:
+  //               poll only while seen)
+  //   foreground  the host's foreground color
+  //   accent      the host's accent color
+  //   fontFamily  the host's glyph font family
+  //   textFamily  the host's text font family
+  //   openUrl     open an http(s) URL externally
+  // A file using only the subset (and title / detail /
+  // titleClicked on its root) is portable across the
+  // desktop host, the notification-center host, and this
+  // container unchanged.
+  //
+  // Additive beyond the subset, clearly ours: surface
+  // (the displayed surface's identity), sessionUuid (the
+  // displayed instance's session), readings (above).
+  // carrying / close() are the NOTIFICATION-CENTER host's
+  // extras, not the subset and not ours: they are stubbed
+  // (carrying never true, close() a no-op — this host has
+  // no per-widget dismissal) so a center-shaped file still
+  // loads here; a file that depends on their behavior is
+  // center-only, as it is on the desk host.
+  property QtObject widgetCenter: QtObject {
+    readonly property color foreground: Color.foreground
+    readonly property color accent: Color.accent
+    readonly property string fontFamily: Style.font.family
+    readonly property string textFamily: "Liberation Sans"
+    readonly property bool opened: root.opened
+    function openUrl(url) {
+      if (/^https?:\/\//i.test(String(url)))
+        Qt.openUrlExternally(url)
+    }
+    property bool carrying: false
+    function close() {}
+    readonly property var surface: root.displayedSurface
+      ? {"panelId": root.displayedPanelId,
+         "surface": String(
+           root.displayedSurface.surface || ""),
+         "displayName": String(
+           root.displayedSurface.displayName || "")}
+      : null
+    readonly property string sessionUuid:
+      root.displayedSession
+    readonly property var readings: root.widgetReadings
   }
 
   // The switcher model — the fleet, whole (v0.2.0; the
@@ -1133,6 +1229,7 @@ Item {
             id: widgetStrip
             spacing: Style.space(12)
             visible: root.stripWidgets.length > 0
+              || root.stripWidgetFiles.length > 0
 
             Repeater {
               model: root.stripWidgets
@@ -1200,6 +1297,23 @@ Item {
                   font.pixelSize: Style.font.caption
                   color: Qt.darker(Color.foreground, 1.6)
                 }
+              }
+            }
+
+            // The file-form chips (§11 W10): each hosted
+            // by WidgetFile under the same caps as a
+            // reading chip — the file's face or its error,
+            // one line, never a geometry surprise.
+            Repeater {
+              model: root.stripWidgetFiles
+              delegate: WidgetFile {
+                Layout.maximumWidth: 340
+                Layout.maximumHeight: 26
+                clip: true
+                filePath: String(modelData.path || "")
+                fileUrl: String(modelData.url || "")
+                missing: !!modelData.missing
+                center: root.widgetCenter
               }
             }
           }

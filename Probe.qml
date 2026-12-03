@@ -108,6 +108,12 @@ Item {
   readonly property var fleetWidgets: status && status.widgets
     && Array.isArray(status.widgets.fleet)
     ? status.widgets.fleet : []
+  // The file-form fleet widgets (§11 W10): path rows the
+  // panel loads and hosts itself; per-surface rows ride
+  // each surface entry's widgetFiles.
+  readonly property var fleetWidgetFiles: status && status.widgets
+    && Array.isArray(status.widgets.fleetFiles)
+    ? status.widgets.fleetFiles : []
 
   function surfaceOf(instance) {
     if (!instance) return null

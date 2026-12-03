@@ -9,7 +9,8 @@ the open instances and which is displayed, the settings, the
 record log's recent acts and refusals, the widget strip's
 resolved readings (the fleet widgets from this tree's
 widgets.json and each surface's declared widgets, SOM-DOC-11054
-§11), and — when the
+§11) and its file-form widget rows (§11 W10 — paths resolved
+against the declaring trees, existence stated), and — when the
 conversation surface is installed — its probe's server and
 thread, merged in for the docked conversation box (the box
 reuses the conversation surface's own state, never a second
@@ -64,6 +65,10 @@ def main(argv):
     }
     fleet_widgets, fleet_widget_problems = lib.resolve_widgets(
         lib.own_widgets(), widget_ctx)
+    fleet_files, fleet_file_problems = lib.file_widget_rows(
+        lib.widget_report(lib.own_widgets())[0],
+        lib.plugin_dir(), lib.PLUGIN_ID)
+    fleet_widget_problems += fleet_file_problems
     update_check = updatelib.read_json_file(
         os.path.join(lib.state_dir(), "update-check.json"))
     surfaces = []
@@ -73,6 +78,10 @@ def main(argv):
             section.get("keys"))
         widget_rows, widget_problems = lib.resolve_widgets(
             section.get("widgets"), widget_ctx)
+        file_rows, file_problems = lib.file_widget_rows(
+            lib.widget_report(section.get("widgets"))[0],
+            reg["_root"], reg["_panelId"])
+        widget_problems += file_problems
         surfaces.append({
             "surface": reg["surface"],
             "displayName": reg.get("displayName"),
@@ -84,6 +93,7 @@ def main(argv):
             "keys": key_rows,
             "keysProblems": key_problems,
             "widgets": widget_rows,
+            "widgetFiles": file_rows,
             "widgetsProblems": widget_problems,
             "threadKey": reg.get("threadKey"),
         })
@@ -100,6 +110,7 @@ def main(argv):
         "notAdmitted": others,
         "fleet": fleet_rows,
         "widgets": {"fleet": fleet_widgets,
+                    "fleetFiles": fleet_files,
                     "problems": fleet_widget_problems,
                     "note": "the header strip's readings "
                             "(SOM-DOC-11054 §11): the fleet "
@@ -107,7 +118,11 @@ def main(argv):
                             "widgets.json, plus each surface's "
                             "own declared widgets on its entry "
                             "above; every reading carries its "
-                            "grade on its face"},
+                            "grade on its face. File-form "
+                            "widgets (§11 W10) ride as path "
+                            "rows — fleetFiles here, widgetFiles "
+                            "on each surface entry — for the "
+                            "panel to load and host"},
         "instances": data["instances"],
         "displayed": data["displayed"],
         "settings": lib.load_settings(),

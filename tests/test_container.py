@@ -4,8 +4,10 @@
 (issuance, refusal, ceiling), duplicate, close, persistence,
 the session timeline read, settings, the artifact door, the
 keymap data, the widget language (§11: declaration parsing,
-the four renderers, the shipped-registration validator),
-QML delimiter balance, and the manifest.
+the four renderers, the shipped-registration validator;
+v0.4.0: the file form's parsing, probe rows, and the
+loader-harness verdicts), QML delimiter balance, and the
+manifest.
 
 Everything runs against fixture plugin trees in a temp dir
 with a stub mem-add — no real plugins dir, no real memory
@@ -939,10 +941,14 @@ class ContainerCase(unittest.TestCase):
                         os.path.join(parent, name)
             except (OSError, ValueError, KeyError):
                 continue
+        # (decl, declaring tree) pairs: a reading decl's
+        # sources are checked in shape; a file decl (v0.4.0)
+        # is checked against the tree that declares it.
         decls = []
         with open(os.path.join(ROOT, "widgets.json"),
                   encoding="utf-8") as fh:
-            decls += json.load(fh)["widgets"]
+            decls += [(d, ROOT)
+                      for d in json.load(fh)["widgets"]]
         for tree_name in ("omarchy-conversation",
                           "preflight-panel"):
             path = os.path.join(parent, tree_name,
@@ -952,9 +958,16 @@ class ContainerCase(unittest.TestCase):
                               "present beside this tree")
             with open(path, encoding="utf-8") as fh:
                 reg = json.load(fh)
-            decls += reg["container"].get("widgets") or []
+            decls += [(d, os.path.join(parent, tree_name))
+                      for d in
+                      reg["container"].get("widgets") or []]
         self.assertTrue(decls)
-        for decl in decls:
+        for decl, base in decls:
+            if "file" in decl:
+                ok, reason = lib.widget_file_check(decl, base)
+                self.assertTrue(ok, "%s: %s"
+                                % (decl["file"], reason))
+                continue
             for src in decl["source"].split(","):
                 ok, reason = lib.widget_source_check(
                     src.strip(), verb_roots=siblings)
@@ -972,6 +985,254 @@ class ContainerCase(unittest.TestCase):
                         src.index("id: widgetStrip"))
         self.assertLess(src.index("id: widgetStrip"),
                         src.index('text: "Capture"'))
+
+    # ---- the file form (§11 W10–W14, v0.4.0) ----
+
+    def _lib(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "containerlib", os.path.join(BIN, "containerlib.py"))
+        lib = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lib)
+        return lib
+
+    def test_widget_file_form_parsing(self):
+        lib = self._lib()
+        decls, problems = lib.widget_report([
+            {"id": "card", "file": "widgets/card.qml"},
+            {"id": "num", "type": "count",
+             "source": "instances:conversation",
+             "gloss": "sessions open"}])
+        self.assertEqual(problems, [])
+        self.assertEqual([d["id"] for d in decls],
+                         ["card", "num"])
+        self.assertEqual(lib.widget_form(decls[0]), "file")
+        self.assertEqual(lib.widget_form(decls[1]), "reading")
+        # The contained path shapes are refused, stated.
+        for bad in ("../escape.qml", "/abs/path.qml",
+                    "widgets/notqml.txt", "a/../../b.qml"):
+            decls, problems = lib.widget_report(
+                [{"id": "bad", "file": bad}])
+            self.assertEqual(decls, [], bad)
+            self.assertIn("not rendered",
+                          "\n".join(problems), bad)
+        # A duplicate id across the two forms is refused.
+        decls, problems = lib.widget_report([
+            {"id": "card", "file": "widgets/card.qml"},
+            {"id": "card", "type": "count",
+             "source": "instances:conversation",
+             "gloss": "again"}])
+        self.assertEqual(len(decls), 1)
+        self.assertIn("declared twice", "\n".join(problems))
+        # resolve_widgets never tries to read a file entry
+        # as a reading (it would KeyError on type).
+        readings, _ = lib.resolve_widgets(
+            [{"id": "card", "file": "widgets/card.qml"}],
+            {"fleetRows": [], "instancesData": {"instances": []},
+             "records": [], "recordsOk": False})
+        self.assertEqual(readings, [])
+
+    def test_widget_file_rows_in_probe(self):
+        root = plugin(self.plugins, "somacomarchy.filey",
+                      "somacomarchy.filey", {
+                          "surface": "filey",
+                          "displayName": "Filey",
+                          "adapter": "bin/filey-context",
+                          "modes": ["plain"],
+                          "threadKey": "filey",
+                          "proposalKinds": [],
+                          "container": {
+                              "content": "Content.qml",
+                              "capabilities": ["detach"],
+                              "keys": [],
+                              "widgets": [
+                                  {"id": "card",
+                                   "file": "widgets/card.qml"},
+                                  {"id": "ghost",
+                                   "file": "widgets/ghost.qml"}]}})
+        write(os.path.join(root, "widgets", "card.qml"),
+              "import QtQuick\nItem {}\n")
+        probe = self.verb_json("container-probe")
+        surf = {s["surface"]: s for s in probe["surfaces"]}
+        self.assertIn("filey", surf)
+        rows = {r["id"]: r
+                for r in surf["filey"]["widgetFiles"]}
+        # The present file resolves inside the declaring
+        # tree (the artifact door's base rule).
+        self.assertEqual(rows["card"]["path"],
+                         os.path.join(root, "widgets",
+                                      "card.qml"))
+        self.assertFalse(rows["card"]["missing"])
+        self.assertEqual(rows["card"]["owner"],
+                         "somacomarchy.filey")
+        # The missing file still gets its row, marked, and
+        # the absence is a stated problem — never silent.
+        self.assertTrue(rows["ghost"]["missing"])
+        problems = "\n".join(surf["filey"]["widgetsProblems"])
+        self.assertIn("ghost", problems)
+        self.assertIn("not in", problems)
+        # The fleet's own file widget rides the same path:
+        # widgets.json's fleet-state resolves against THIS
+        # tree and exists.
+        fleet_rows = {r["id"]: r
+                      for r in probe["widgets"]["fleetFiles"]}
+        self.assertIn("fleet-state", fleet_rows)
+        self.assertEqual(
+            fleet_rows["fleet-state"]["path"],
+            os.path.join(ROOT, "widgets", "fleet-state.qml"))
+        self.assertFalse(fleet_rows["fleet-state"]["missing"])
+
+    def test_widget_file_strip_structure(self):
+        with open(os.path.join(ROOT, "Panel.qml"),
+                  encoding="utf-8") as fh:
+            src = fh.read()
+        # The strip carries file chips beside the readings,
+        # under the panel's shared center.
+        self.assertIn("stripWidgetFiles", src)
+        self.assertIn("delegate: WidgetFile", src)
+        self.assertIn("center: root.widgetCenter", src)
+        # The center: the portable subset exact (W11) —
+        # names as upstream spells them.
+        for name in ("foreground", "accent", "fontFamily",
+                     "textFamily", "opened", "openUrl"):
+            self.assertIn(name, src)
+        self.assertIn('"Liberation Sans"', src)
+        # Our additive extensions (W12), named as ours.
+        for name in ("sessionUuid", "readings", "surface"):
+            self.assertIn(name, src)
+        # The host component: the upstream loading
+        # mechanism and the fail-on-the-widget faces.
+        with open(os.path.join(ROOT, "WidgetFile.qml"),
+                  encoding="utf-8") as fh:
+            host = fh.read()
+        self.assertIn("Qt.createQmlObject", host)
+        self.assertIn("a widget has to be an Item", host)
+        self.assertIn("neither title", host)
+        self.assertIn("widget file not found", host)
+
+    # ---- the loader harness (real QML, rig venv) ----
+
+    def _harness(self, widget, center=None, click=False):
+        """Run tests/widget_harness.py under the qml-rig's
+        venv python; skip (stated) when the rig is not
+        beside this tree — the bare-clone discipline."""
+        rig = os.path.normpath(os.path.join(
+            ROOT, "..", "qml-rig"))
+        py = os.path.join(rig, "venv", "bin", "python")
+        if not os.path.isfile(py):
+            self.skipTest("qml-rig venv not present beside "
+                          "this tree")
+        cmd = [py, os.path.join(ROOT, "tests",
+                                "widget_harness.py"),
+               widget]
+        if center is not None:
+            cmd += ["--center", json.dumps(center)]
+        if click:
+            cmd += ["--click"]
+        env = dict(os.environ)
+        env["HOME"] = self.tmp
+        proc = subprocess.run(cmd, capture_output=True,
+                              text=True, env=env, timeout=120)
+        self.assertEqual(proc.returncode, 0,
+                         proc.stdout + proc.stderr)
+        verdict = json.loads(proc.stdout.strip().splitlines()
+                             [-1])
+        self.assertNotIn("harnessError", verdict,
+                         str(verdict))
+        return verdict
+
+    def _fixture_widget(self, name):
+        return os.path.join(ROOT, "tests", "fixtures",
+                            "widgets", name)
+
+    def test_harness_conforming_widget_loads(self):
+        v = self._harness(self._fixture_widget("good.qml"))
+        self.assertTrue(v["loaded"])
+        self.assertEqual(v["faceTitle"], "Good")
+        self.assertEqual(v["faceDetail"], "clicks 0")
+        self.assertEqual(v["errorText"], "")
+        self.assertTrue(v["opens"])
+        # titleClicked is wired through the host.
+        v = self._harness(self._fixture_widget("good.qml"),
+                          click=True)
+        self.assertEqual(v["faceDetail"], "clicks 1")
+
+    def test_harness_broken_widget_renders_its_error(self):
+        v = self._harness(self._fixture_widget("broken.qml"))
+        self.assertFalse(v["loaded"])
+        self.assertIn("line ", v["errorText"])
+        self.assertEqual(v["faceTitle"], "")
+
+    def test_harness_nonconforming_widgets_state_it(self):
+        v = self._harness(self._fixture_widget("faceless.qml"))
+        self.assertFalse(v["loaded"])
+        self.assertIn("neither title nor detail",
+                      v["errorText"])
+        v = self._harness(self._fixture_widget("notitem.qml"))
+        self.assertFalse(v["loaded"])
+        self.assertIn("a widget has to be an Item",
+                      v["errorText"])
+
+    def test_harness_foreign_widget_loads_on_subset(self):
+        v = self._harness(self._fixture_widget("foreign.qml"))
+        self.assertTrue(v["loaded"])
+        self.assertEqual(v["faceTitle"], "Foreign")
+        # center.opened resolved through the host chain.
+        self.assertEqual(v["faceDetail"], "seen")
+        v = self._harness(self._fixture_widget("foreign.qml"),
+                          center={"opened": False})
+        self.assertEqual(v["faceDetail"], "covered")
+
+    def test_harness_readings_arrive_with_grade(self):
+        v = self._harness(
+            self._fixture_widget("readings.qml"),
+            center={"readings": {"updates": {
+                "id": "updates", "type": "count",
+                "grade": "stale", "text": "3"}}})
+        self.assertTrue(v["loaded"])
+        self.assertEqual(v["faceTitle"], "3")
+        self.assertEqual(v["faceDetail"], "grade stale")
+
+    def test_harness_upstream_weather_unmodified(self):
+        # The compatibility proof (W14): kosmosoid's
+        # weather file, byte-identical to its pin (sha256
+        # in widgets/README.md), loads in this host.
+        # opened=false keeps it off the network; its
+        # settings read falls back in the harness (the
+        # Quickshell.env stub), so the face is its own
+        # fallback place.
+        path = os.path.join(ROOT, "widgets", "weather.qml")
+        import hashlib
+        with open(path, "rb") as fh:
+            self.assertEqual(
+                hashlib.sha256(fh.read()).hexdigest(),
+                "8b8a82d859cbc1b03ab429a2484cbf2a419aded"
+                "318fc220b22876385231a84dc")
+        v = self._harness(path, center={"opened": False})
+        self.assertTrue(v["loaded"], str(v))
+        self.assertEqual(v["faceTitle"], "Weather")
+        self.assertEqual(v["faceDetail"], "Amsterdam")
+        self.assertTrue(v["opens"])
+
+    def test_harness_our_fleet_state_widget(self):
+        v = self._harness(
+            os.path.join(ROOT, "widgets", "fleet-state.qml"),
+            center={"readings": {
+                "updates": {"id": "updates", "type": "count",
+                            "grade": "ok", "text": "6"},
+                "services": {"id": "services", "type": "tally",
+                             "grade": "ok", "text": "2/2 up"},
+                "last-heal": {"id": "last-heal",
+                              "type": "state",
+                              "grade": "absent",
+                              "text": "none recorded",
+                              "short": "none recorded"}}})
+        self.assertTrue(v["loaded"], str(v))
+        self.assertEqual(v["faceTitle"], "6 updates pending")
+        self.assertIn("services 2/2 up", v["faceDetail"])
+        # The absent grade's state word rides the face —
+        # the reading rule, through a file widget.
+        self.assertIn("heal none recorded", v["faceDetail"])
 
     def test_header_layout_structure(self):
         # The v0.3.2 guards for the device defect of
@@ -1032,8 +1293,8 @@ class ContainerCase(unittest.TestCase):
         with open(os.path.join(ROOT, "Panel.qml"),
                   encoding="utf-8") as fh:
             src = fh.read()
-        body = src[src.index("function open(payloadJson)"):
-                   src.index("function close()")]
+        start = src.index("function open(payloadJson)")
+        body = src[start:src.index("function close()", start)]
         self.assertIn('root.showSeat("fleet")', body)
         self.assertIn('root.view = "content"', src)
 
