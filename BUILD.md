@@ -1629,3 +1629,144 @@ asserting the receipted face in the tree and the stated
 rig absence in the clone). Landing: build f5c72d7 +
 records 455d229, pushed, ls-remote confirms main ==
 HEAD.
+
+## v0.5.1 — the convergence build: the hard header budget, the strip dedupe, the narrow boards (founder verdict on the v0.4.1 box pass, 2026-12-03 ~01:05 PT)
+
+The founder's screenshot of the updated box: the seats
+render (Content / State / Fleet / Settings / Docs), the
+strip reads — and the header STILL over-subscribes. The
+updates reading renders TWICE (the declared count chip
+and the v0.4.0 fleet-state file chip saying the same
+thing), the identity line is clipped at the right edge,
+and the container verbs (Capture through Keys) are
+pushed off the window entirely. His verdict: "the whole
+container stack is not working." Every crew had solved
+its slice; the row as a whole had no enforced budget.
+This build is the budget. The brief froze the scope:
+header only — no new features, no spec work. The build
+is rebased onto v0.5.0 (414c66e), which landed
+mid-flight and changed no Panel.qml byte.
+
+### 1. The budget (layout law, Panel.qml headerRow)
+
+The allocation order is FIXED: hex mark, switcher,
+SURFACE verbs (Capture / Detach / Duplicate — moved
+beside the switcher, the surface they act on; never in
+the window-controls row again), the strip, the identity,
+CONTAINER verbs (Keys, then Close last). Every element
+but the strip and the identity is content-sized and
+rigid: the verb groups pin minimum = preferred =
+maximum = their implicit width, the switcher is capped
+at 300 (floor 240), the hex is its 22.
+
+The strip's width is BOUND, not negotiated:
+`headerRow.stripBudget = max(0, min(560, headerRow.width
+− (22 + 300 + surfaceVerbs.implicitWidth + 96 +
+containerVerbs.implicitWidth + 8·Style.space(8))))` —
+the remainder after the never-shed allocations are
+reserved at their maximums and the identity at its
+floor. The strip takes the bound as its preferred AND
+maximum width with a zero minimum, and the chips'
+minimums are zeroed too, so neither the strip nor its
+content can take width from the verbs or push anything
+off-window at any width ≥1024; what exceeds the bound
+clips inside the strip, as before, now with the
+arithmetic closed. The identity is the junior flexible
+element: floor 96, and it ELIDES — a TextMetrics bound
+to the line's own width and font shortens the text with
+an ellipsis, so the identity can no longer be clipped
+mid-glyph at the row's edge (the full session string
+stays whole on the State seat). The wide-window case is
+unchanged in shape: the strip stops at its 560 cap and
+the identity absorbs the rest.
+
+### 2. The dedupe rule (one reading, one face)
+
+A declared widget and a file widget carrying the same
+reading never both render: **the file form REPLACES the
+declared form for that reading.** Carriage is read from
+the widget file's own text — the reading ids it consumes
+through the center's readings extension (`reading("id")`,
+`readings["id"]`, `readings.id`) — by
+`bin/widgetdedupe.py`, applied by the probe per
+declaration set (the fleet set, and each surface's set;
+carriage never crosses sets). A replaced declared row
+carries `replacedBy`; the panel's strip renders
+`stripChips` (the declared set minus replaced rows)
+while the readings map still resolves from the FULL set,
+so the file widget consumes the carried readings through
+center.readings exactly as before — replacement is a
+rendering rule, never a data cut. Every replacement is
+a stated note in the probe's problems, never a silent
+drop. Over the shipped tree: `fleet-state.qml` carries
+updates, services, and last-heal, so those three
+declared chips no longer render; the activity series
+chip, carried by no file, still does. Pinned by
+tests/test_header_budget.py at three levels: the unit,
+the shipped registrations + widgets.json through the
+real library, and the real probe end-to-end (a fixture
+surface whose file widget consumes its declared reading
+gets the replacement, stated).
+
+### 3. The narrow boards (the v0.4.1 remainder, closed)
+
+The Fleet board's column and the switcher list's column
+now bind their width to their Flickable's width BY ID
+(`fleetBoard.width`, `switcherList.width`). The A/B rig
+record below carries a finding worth stating plainly:
+rendered back-to-back on the same fixture, the v0.4.1
+bytes overflow the board at 1280 (the intro text wraps
+at its unwrapped width and runs off the edge; the rows'
+act buttons sit past the window) while the budgeted
+bytes wrap the board and land every button — the
+board's overflow was DOWNSTREAM of the header's
+over-subscription polluting the window's layout, not a
+second defect. The by-id bindings pin the columns'
+width structurally so the boards hold their discipline
+in their own right.
+
+### 4. The render record (the rig, all READ before ship)
+
+Before (v0.4.1 bytes, fixture fleet):
+`before-0.4.1-header-{1920,1440,1280,1024}.png` — at
+1280 the identity is clipped ("somacomarchy.preflight ·
+session 400c4a1…" cut at the edge), Capture alone peeks
+at the right edge with Detach / Duplicate / Close /
+Keys off-window, and the Fleet board overflows as
+above; at 1024 the identity is nearly gone and no verb
+survives.
+
+After (this build's bytes):
+`after-0.5.1-header-1920.png` — the full order on one
+row; the updates reading appears ONCE, on the
+fleet-state face ("2 updates pending · services 0/0 up
+· tessera, …"); the identity whole; Keys and Close at
+the right edge. `after-0.5.1-header-1440.png` — the
+strip clips inside its bound, the identity elides
+("somacomarchy.prefli…"), verbs whole.
+`after-0.5.1-header-1280.png` — same, tighter: the file
+chip's title clips inside the strip, the identity
+elides, Keys / Close fully on-row.
+`after-0.5.1-header-1024.png` — every never-shed
+element on-row and whole at the narrowest width: hex,
+switcher, Capture / Detach / Duplicate, the identity
+elided, Keys, Close; the strip is a clipped sliver, by
+design. `after-0.5.1-switcher-1280.png` — the switcher
+open at 1280: rows and their act buttons inside the
+list, internal scroll below. The Fleet seat at 1280
+rides the header renders (the seat is the render's
+view): the board wrapped, every row's act button on the
+board.
+
+### THE FREEZE
+
+**After this build the header is CLOSED.** The budget,
+the allocation order, and the dedupe are the header's
+final form under this programme; any future header
+change — a new element, a moved verb, a wider strip —
+requires a founder order, and arrives as its own build
+with its own render record. Crews do not reopen the
+header as a side effect of other work.
+
+Ship record: PENDING — filled by the ship commit below
+this section's landing.

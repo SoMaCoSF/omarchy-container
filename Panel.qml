@@ -46,10 +46,10 @@ import qs.Commons
 // plainly in the popup.
 //
 // The header also carries the widget strip (§11, v0.3.0):
-// right of the switcher, before the container verbs — the
-// fleet widgets (this tree's widgets.json, the host's own
-// declaration) followed by the displayed instance's declared
-// widgets (its registration's container.widgets). A widget
+// right of the surface verbs, before the identity line —
+// the fleet widgets (this tree's widgets.json, the host's
+// own declaration) followed by the displayed instance's
+// declared widgets (its registration's container.widgets). A widget
 // is a reading, not a decoration: the probe resolves each
 // declaration against the records and verbs its source
 // names, and the strip renders the value with its grade on
@@ -98,6 +98,27 @@ import qs.Commons
 // identity text — never to a collapsed column; the header
 // row itself carries a height cap. A generic open also
 // lands on the Fleet seat since v0.3.2 (see open()).
+//
+// v0.5.1 is the CONVERGENCE build — the header's last
+// word, under a founder freeze (BUILD.md records it:
+// after this build the header is CLOSED; future header
+// changes require a founder order). The v0.4.1 box pass
+// (2026-12-03 ~01:05 PT) showed the row STILL
+// over-subscribing — the updates reading rendered twice
+// (the declared chip and the fleet-state file chip), the
+// identity clipped at the right edge, the container verbs
+// off the window — because each build had budgeted its
+// own slice and the row as a whole had no budget. Now it
+// does (see headerRow.stripBudget): a fixed allocation
+// order — hex mark, switcher, surface verbs, strip,
+// identity, container verbs — with the strip's width
+// BOUND to the remainder after the never-shed allocations
+// are reserved, the identity eliding instead of clipping,
+// and the strip deduplicated (one reading, one face: a
+// reading a file widget carries renders on the file's
+// face only, bin/widgetdedupe.py). The Fleet board and
+// the switcher list also wrap to their Flickable's width
+// at narrow widths instead of overflowing horizontally.
 //
 // v0.4.1 removes the popup class and changes the method.
 // On the founder's box the v0.3.2 header was fixed, but the
@@ -243,6 +264,24 @@ Item {
     if (surf && Array.isArray(surf.widgets))
       for (var j = 0; j < surf.widgets.length; j++)
         out.push(surf.widgets[j])
+    return out
+  }
+
+  // The strip's RENDER model (v0.5.1 dedupe): stripWidgets
+  // minus the readings a file widget carries. A carried
+  // reading renders on the file's face only — the declared
+  // chip never shows the same reading twice (the founder's
+  // box, 2026-12-03 ~01:05 PT: "updates pending" as the
+  // declared count chip AND as the fleet-state file chip).
+  // The full stripWidgets set still feeds widgetReadings
+  // below: the file widget consumes the carried readings
+  // through center.readings, so replacement is a rendering
+  // rule, never a data cut.
+  readonly property var stripChips: {
+    var out = []
+    for (var i = 0; i < stripWidgets.length; i++)
+      if (!stripWidgets[i].replacedBy)
+        out.push(stripWidgets[i])
     return out
   }
 
@@ -1216,6 +1255,36 @@ Item {
           Layout.maximumHeight: 64
           spacing: Style.space(8)
 
+          // THE HEADER BUDGET (v0.5.1 — layout law, not a
+          // hope). Every crew through v0.4.1 solved its own
+          // slice of this row and the row as a whole still
+          // over-subscribed: on the founder's box
+          // (2026-12-03 ~01:05 PT) the strip's doubled
+          // readings plus the identity line pushed Capture
+          // through Keys off the window entirely. The
+          // budget ends the negotiation: the allocation
+          // order is FIXED — hex mark, switcher, the
+          // SURFACE verbs (Capture/Detach/Duplicate, beside
+          // the surface they act on), the strip, the
+          // identity (elides), the CONTAINER verbs (Keys,
+          // Close — never shed, always fully on-row). Every
+          // element but the strip and the identity is sized
+          // by its content and cannot be squeezed; the
+          // strip's width is BOUND to what remains after
+          // the never-shed allocations are reserved at
+          // their maximums and the identity at its floor,
+          // so by construction the row cannot overflow:
+          // the strip clips internally at its bound, the
+          // identity elides at its floor, and the verbs are
+          // on the row at every width ≥1024. The strip also
+          // keeps its 560 content cap — a wide window grows
+          // the identity, not the strip.
+          readonly property int stripBudget: Math.max(
+            0, Math.min(560, width
+              - (22 + 300 + surfaceVerbs.implicitWidth + 96
+                 + containerVerbs.implicitWidth
+                 + 8 * Style.space(8))))
+
           Canvas {
             id: hexMark
             width: 22
@@ -1256,8 +1325,9 @@ Item {
             // now, so the class cannot recur here. The
             // button's floor keeps it from being squeezed
             // below readability by an over-subscribed header.
-            Layout.preferredWidth: 340
-            Layout.minimumWidth: 200
+            Layout.preferredWidth: 300
+            Layout.minimumWidth: 240
+            Layout.maximumWidth: 300
             text: (root.switcherIndex >= 0
                    ? root.switcherLabels[root.switcherIndex]
                    : "surfaces")
@@ -1265,28 +1335,72 @@ Item {
             onClicked: root.switcherOpen = !root.switcherOpen
           }
 
+          // The SURFACE verbs (v0.5.1 placement, per the
+          // budget's fixed order and the chrome spec's VP
+          // law): Capture/Detach/Duplicate act on the
+          // displayed surface, so they sit beside the
+          // switcher — never in the window-controls row,
+          // where the founder found Capture "in a weird
+          // spot". The group is content-sized and rigid:
+          // a verb is never shed and never squeezed.
+          RowLayout {
+            id: surfaceVerbs
+            Layout.minimumWidth: implicitWidth
+            Layout.preferredWidth: implicitWidth
+            Layout.maximumWidth: implicitWidth
+            spacing: Style.space(8)
+
+            Button {
+              Layout.minimumWidth: implicitWidth
+              text: "Capture"
+              enabled: root.displayed !== null
+                && (root.displayed.capabilities || [])
+                     .indexOf("capture") >= 0
+              onClicked: root.captureNow()
+            }
+            Button {
+              Layout.minimumWidth: implicitWidth
+              text: "Detach"
+              enabled: root.displayed !== null
+                && (root.displayed.capabilities || [])
+                     .indexOf("detach") >= 0
+              onClicked: root.detachDisplayed()
+            }
+            Button {
+              Layout.minimumWidth: implicitWidth
+              text: "Duplicate"
+              enabled: root.displayed !== null
+                && (root.displayed.capabilities || [])
+                     .indexOf("duplicate") >= 0
+              onClicked: root.duplicateDisplayed()
+            }
+          }
+
           RowLayout {
             id: widgetStrip
-            // Capped as a whole since v0.4.1 (the rig's
-            // 1280-wide render of v0.3.2 showed the strip's
-            // uncapped total width pushing the header verbs
-            // off the window's edge): the strip clips at its
-            // cap rather than taking width from the identity
-            // line or the verbs — the same degrade-by-clip
-            // discipline the chips themselves got in v0.3.2.
-            // The cap is sized to the data chips (the
-            // readings); the file-form chips (W10) clip
-            // after them at narrow widths and nothing clips
-            // at the founder's panel width — the rebased
-            // render record in BUILD.md shows both.
-            Layout.maximumWidth: 560
+            // The strip is the header's ONE flexible
+            // region, and since v0.5.1 its width is the
+            // budget (headerRow.stripBudget): bound as
+            // preferred AND maximum, floored at zero, so
+            // the strip takes exactly the width the
+            // never-shed allocations leave — no more, at
+            // any window width. Inside, the chips keep
+            // their own caps (v0.3.2) and their minimums
+            // are zeroed, so the strip's content can never
+            // hold the row hostage from inside either:
+            // what exceeds the bound clips at the strip's
+            // edge (clip below), the same degrade-by-clip
+            // discipline, now with the arithmetic closed.
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: headerRow.stripBudget
+            Layout.maximumWidth: headerRow.stripBudget
             clip: true
             spacing: Style.space(12)
-            visible: root.stripWidgets.length > 0
+            visible: root.stripChips.length > 0
               || root.stripWidgetFiles.length > 0
 
             Repeater {
-              model: root.stripWidgets
+              model: root.stripChips
               delegate: RowLayout {
                 spacing: Style.space(4)
 
@@ -1326,6 +1440,7 @@ Item {
                   // taking the header's width hostage — a
                   // long reading clips at its cap instead of
                   // squeezing a sibling.
+                  Layout.minimumWidth: 0
                   Layout.maximumWidth: 150
                   Layout.maximumHeight: 26
                   clip: true
@@ -1341,6 +1456,7 @@ Item {
                 }
                 TextEdit {
                   // A chip's gloss: the same discipline.
+                  Layout.minimumWidth: 0
                   Layout.maximumWidth: 170
                   Layout.maximumHeight: 24
                   clip: true
@@ -1361,6 +1477,7 @@ Item {
             Repeater {
               model: root.stripWidgetFiles
               delegate: WidgetFile {
+                Layout.minimumWidth: 0
                 Layout.maximumWidth: 340
                 Layout.maximumHeight: 26
                 clip: true
@@ -1372,26 +1489,43 @@ Item {
             }
           }
 
-          TextEdit {
-            id: identityLine
-            // The header's flexible element — and, since
-            // v0.3.2, a floored one. fillWidth absorbs the
-            // row's slack as it did in the working builds,
-            // but minimumWidth ends the collapse: this line
-            // can no longer be squeezed to a sliver.
-            // NoWrap + clip + the one-line height cap end
-            // the other half of the defect: a too-long
-            // identity clips its tail (the full text stays
-            // selectable and copyable) instead of wrapping
-            // into a column whose height eats the window.
-            Layout.fillWidth: true
-            Layout.minimumWidth: 220
-            Layout.maximumHeight: 24
-            clip: true
+          // The identity's elision (v0.5.1): the metrics
+          // shorten the text to the line's actual width
+          // with an ellipsis, so the identity ELIDES —
+          // it can no longer be clipped mid-glyph at the
+          // row's edge (the founder's renders, twice).
+          // The full session string stays on the State
+          // seat, whole and selectable.
+          TextMetrics {
+            id: identityMetrics
+            font: identityLine.font
+            elide: Text.ElideRight
+            elideWidth: Math.max(0, identityLine.width)
             text: root.displayed
               ? root.displayedPanelId + "  ·  session "
                 + root.displayedSession
               : "no instance displayed — pick a surface in the switcher to admit it"
+          }
+
+          TextEdit {
+            id: identityLine
+            // The header's second flexible element, and
+            // its junior one (the budget's order): fillWidth
+            // absorbs the row's slack after the strip has
+            // taken its bound, and the floor is now an
+            // ELISION floor — at 96 the line still names
+            // the surface and the session's head before
+            // the ellipsis. NoWrap + the one-line height
+            // cap stand from v0.3.2 (no wrap-into-a-column,
+            // ever), and the text itself is the metrics'
+            // elided form, so the tail is an ellipsis
+            // inside the line, never a glyph cut by the
+            // window's edge.
+            Layout.fillWidth: true
+            Layout.minimumWidth: 96
+            Layout.maximumHeight: 24
+            clip: true
+            text: identityMetrics.elidedText
             readOnly: true
             selectByMouse: true
             color: Color.foreground
@@ -1399,41 +1533,32 @@ Item {
             wrapMode: TextEdit.NoWrap
           }
 
-          Button {
-              Layout.minimumWidth: implicitWidth
-            text: "Capture"
-            enabled: root.displayed !== null
-              && (root.displayed.capabilities || [])
-                   .indexOf("capture") >= 0
-            onClicked: root.captureNow()
-          }
-          Button {
-              Layout.minimumWidth: implicitWidth
-            text: "Detach"
-            enabled: root.displayed !== null
-              && (root.displayed.capabilities || [])
-                   .indexOf("detach") >= 0
-            onClicked: root.detachDisplayed()
-          }
-          Button {
-              Layout.minimumWidth: implicitWidth
-            text: "Duplicate"
-            enabled: root.displayed !== null
-              && (root.displayed.capabilities || [])
-                   .indexOf("duplicate") >= 0
-            onClicked: root.duplicateDisplayed()
-          }
-          Button {
-              Layout.minimumWidth: implicitWidth
-            text: "Close"
-            enabled: root.displayed !== null
-            onClicked: root.closeDisplayed()
-          }
-          Button {
-            id: keysButton
+          // The CONTAINER verbs (v0.5.1 placement): Keys
+          // and Close are the window's own furniture, so
+          // they close the row — Close last — content-sized
+          // and rigid like the surface verbs. These are
+          // the budget's never-shed tail: the strip's bound
+          // already reserved their full width, so they are
+          // on the row at every width, unconditionally.
+          RowLayout {
+            id: containerVerbs
             Layout.minimumWidth: implicitWidth
-            text: "Keys"
-            onClicked: keysPopup.open()
+            Layout.preferredWidth: implicitWidth
+            Layout.maximumWidth: implicitWidth
+            spacing: Style.space(8)
+
+            Button {
+              id: keysButton
+              Layout.minimumWidth: implicitWidth
+              text: "Keys"
+              onClicked: keysPopup.open()
+            }
+            Button {
+              Layout.minimumWidth: implicitWidth
+              text: "Close"
+              enabled: root.displayed !== null
+              onClicked: root.closeDisplayed()
+            }
           }
         }
 
@@ -1520,7 +1645,12 @@ Item {
 
           ColumnLayout {
             id: switcherCol
-            width: parent.width
+            // Exactly the list's width, bound by id —
+            // the same narrow-width discipline as the
+            // Fleet board's column (v0.5.1): rows wrap
+            // inside the list at 1280 and 1024 instead
+            // of overflowing it.
+            width: switcherList.width
             spacing: Style.space(2)
 
             Repeater {
@@ -1960,6 +2090,7 @@ Item {
 
         // ---------- fleet view (the God's View board) ----------
         Flickable {
+          id: fleetBoard
           Layout.fillWidth: true
           Layout.fillHeight: true
           visible: root.view === "fleet"
@@ -1972,7 +2103,15 @@ Item {
 
           ColumnLayout {
             id: fleetCol
-            width: parent.width
+            // The column is exactly the board's width —
+            // bound to the Flickable by id (v0.5.1), so
+            // its wrapping text and its rows wrap INSIDE
+            // the board at every window width instead of
+            // overflowing horizontally (the v0.4.1
+            // remainder: at 1280 the rows' act buttons sat
+            // past the window's edge and the intro text
+            // wrapped at its unwrapped width).
+            width: fleetBoard.width
             spacing: Style.space(10)
 
             TextEdit {

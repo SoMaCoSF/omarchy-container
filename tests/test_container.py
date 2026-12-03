@@ -979,12 +979,25 @@ class ContainerCase(unittest.TestCase):
             src = fh.read()
         self.assertIn("id: widgetStrip", src)
         self.assertIn("stripWidgets", src)
-        # The strip sits in the header: right of the
-        # switcher, before the container verbs.
-        self.assertLess(src.index("id: switcher"),
-                        src.index("id: widgetStrip"))
-        self.assertLess(src.index("id: widgetStrip"),
-                        src.index('text: "Capture"'))
+        # The strip's place in the header is the v0.5.1
+        # budget's fixed allocation order (this pin
+        # supersedes the v0.3.0 placement, which put the
+        # strip right of the switcher with the surface
+        # verbs in the window row): hex mark, switcher,
+        # the SURFACE verbs, the strip, the identity, the
+        # CONTAINER verbs (Keys, then Close last).
+        header = src[src.index("id: headerRow"):
+                     src.index("id: seatRow")]
+        self.assertLess(header.index("id: switcher"),
+                        header.index('text: "Capture"'))
+        self.assertLess(header.index('text: "Capture"'),
+                        header.index("id: widgetStrip"))
+        self.assertLess(header.index("id: widgetStrip"),
+                        header.index("id: identityLine"))
+        self.assertLess(header.index("id: identityLine"),
+                        header.index('text: "Keys"'))
+        self.assertLess(header.index('text: "Keys"'),
+                        header.index('text: "Close"'))
 
     # ---- the file form (§11 W10–W14, v0.4.0) ----
 

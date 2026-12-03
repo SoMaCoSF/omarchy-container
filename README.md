@@ -105,6 +105,20 @@ somacomarchy.container`.
   class is the max of its declared class and its
   parts' (clean / gated), computed at registration; a
   gated invocation requires a human present.
+- Since v0.5.1 the header runs under a hard budget:
+  a fixed allocation order (hex mark, switcher, the
+  surface verbs, the strip, the identity, the container
+  verbs — Keys, then Close last) with the strip's width
+  bound to what the never-shed allocations leave, so
+  the verbs are on the row at every window width and
+  the identity elides instead of clipping. The strip
+  also dedupes: a reading a single-file widget carries
+  renders on that file's face only, never also as a
+  declared chip (one reading, one face). The Fleet
+  board and the switcher list wrap inside their own
+  width at narrow widths. After v0.5.1 the header is
+  closed — future header changes require a founder
+  order (BUILD.md records the freeze).
 - A surface becomes admissible by adding a `container`
   section to its registration: a content component (a
   windowless QML Item in its own tree), capabilities from the

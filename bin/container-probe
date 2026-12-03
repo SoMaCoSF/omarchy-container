@@ -28,6 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import containerlib as lib
 import updatelib
+import widgetdedupe
 
 
 def conversation_probe():
@@ -69,6 +70,11 @@ def main(argv):
         lib.widget_report(lib.own_widgets())[0],
         lib.plugin_dir(), lib.PLUGIN_ID)
     fleet_widget_problems += fleet_file_problems
+    # The strip dedupe (v0.5.1): a reading a file widget
+    # carries renders on the file's face only — the declared
+    # chip is marked replacedBy, never shown twice.
+    fleet_widget_problems += widgetdedupe.apply_dedupe(
+        fleet_widgets, fleet_files)
     update_check = updatelib.read_json_file(
         os.path.join(lib.state_dir(), "update-check.json"))
     surfaces = []
@@ -82,6 +88,8 @@ def main(argv):
             lib.widget_report(section.get("widgets"))[0],
             reg["_root"], reg["_panelId"])
         widget_problems += file_problems
+        widget_problems += widgetdedupe.apply_dedupe(
+            widget_rows, file_rows)
         surfaces.append({
             "surface": reg["surface"],
             "displayName": reg.get("displayName"),
@@ -122,7 +130,11 @@ def main(argv):
                             "widgets (§11 W10) ride as path "
                             "rows — fleetFiles here, widgetFiles "
                             "on each surface entry — for the "
-                            "panel to load and host"},
+                            "panel to load and host. A reading "
+                            "a file widget carries is marked "
+                            "replacedBy and renders on the "
+                            "file's face only (the v0.5.1 "
+                            "dedupe: one reading, one face)"},
         "instances": data["instances"],
         "displayed": data["displayed"],
         "settings": lib.load_settings(),
