@@ -1115,10 +1115,11 @@ and the seat buttons/chords move from Fleet as usual.
 ### Landing
 
 v0.3.2, built on v0.3.1 (c91bfaf). Pushed: repo head
-recorded in the following BUILD commit; suite 31/31 on
-the tree and from a fresh clone of the pushed repo.
-The fleet index row bump in the super repo is
-WITNESS's act, as ever.
+f0970a1 (the two v0.3.2 commits over c91bfaf); suite
+31/31 on the tree and 31 OK from a fresh clone of the
+pushed repo (2 skip-guarded real-tree regressions skip
+in a bare clone, as designed). The fleet index row
+bump in the super repo is WITNESS's act, as ever.
 
 ### Remainders
 
